@@ -469,36 +469,31 @@ where
         .child(text(label).font(LABEL).color(t.text))
 }
 
-/// The compact pill both `*_fit` actions are built on: hugs its label instead of filling the
-/// width, so it fits beside a one-line note in a `row()`. Height and padding are smaller than
-/// `primary`/`secondary` because the row also carries text, not just actions.
-fn fit_button(label: String, key: &str) -> El {
-    row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .focusable(true)
-        .w_fit()
-        .h(34.0)
-        .px(12.0)
-        .radius(12.0)
-        .center()
-        .motion(motion::SNAPPY)
-}
-
-/// A brand action sized to its label: for a compact row that already holds text.
-pub fn primary_fit<F>(t: &AppTheme, label: impl Into<String>, key: &str, on: F) -> El
+/// The compact brand action when it is only a glyph: a square button for a row whose text already
+/// names the action. The glyph is decorative; `label` is what a reader announces.
+pub fn primary_icon<F>(t: &AppTheme, label: impl Into<String>, key: &str, glyph: El, on: F) -> El
 where
     F: Fn(&mut State) + 'static,
 {
-    let label = label.into();
-    fit_button(label.clone(), key)
-        .fill(t.brand)
-        .hover(lighten(t.brand, t.dark))
-        .press(lighten(lighten(t.brand, t.dark), t.dark))
-        .press_scale(0.985)
+    let brand = crate::theme::brand_gradient(t.dark);
+    row()
+        .key(key)
+        .role("button")
+        .label(label.into())
+        .focusable(true)
+        .size(34.0, 34.0)
+        .radius(11.0)
+        .center()
+        .fill(brand[0])
+        .linear_gradient(2.35, [(0.0, brand[0]), (1.0, brand[1])])
+        .border(1.0, t.on_brand.alpha(0.16))
+        .shadow(5.0, 14.0, t.brand.alpha(if t.dark { 0.30 } else { 0.20 }))
+        .hover_brightness(if t.dark { 1.08 } else { 0.96 })
+        .press_brightness(0.92)
+        .press_scale(0.94)
+        .motion(motion::SNAPPY)
         .on_press(on)
-        .child(text(label).font(LABEL).color(t.on_brand))
+        .child(glyph)
 }
 
 /// [`secondary`] in the danger colour, for the action a confirmation exists to guard.

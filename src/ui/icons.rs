@@ -1,451 +1,254 @@
-//! Line icons drawn as vector paths: no image files, no font glyphs to go missing.
+//! Icons, hand-drawn as SVG on one 24-unit grid.
 //!
-//! Every line icon is designed in a 20×20 box, stretched to the element's size, and stroked at a
-//! constant visual weight. The asset marks at the bottom are brand glyphs kept as SVG instead.
-//! Each is hidden from assistive tech: the control around it carries the label.
+//! Every mark shares the same geometry rules — a 24-unit box, one stroke weight with round caps
+//! and joins, content kept inside a 2.9..21.1 frame — so the set reads as one family at every
+//! size the app draws it (13 pt in a row up to 64 pt in the scanner placeholder). A glyph only
+//! goes heavier where it would otherwise vanish at 13 pt. Rune draws each body in the
+//! element's colour; the brand marks at the bottom keep their source artwork.
+//! Each glyph is hidden from assistive tech: the control around it is labelled.
 
-use rune::{Color, El, Icon, LineCap, Shape, canvas_with};
+use rune::{Color, El, Icon};
 
 use crate::model::Asset;
 
-const BOX: f32 = 20.0;
+/// An SVG glyph on the shared line grid. The root carries the paint attributes every element
+/// inherits; a body only adds its own shapes (and a heavier weight where an icon needs one).
+macro_rules! mark {
+    ($name:literal, $body:literal) => {
+        Icon::svg(
+            $name,
+            concat!(
+                r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">"#,
+                $body,
+                "</svg>"
+            ),
+        )
+    };
+}
 
-fn icon(size: f32, draw: impl Fn([f32; 2]) -> Shape + 'static) -> El {
-    canvas_with(move |[w, h], _| draw([w, h]))
-        .size(size, size)
+/// Draws `mark` at `size`, tinted `color`. Decorative: the control around it carries the label.
+fn glyph(mark: &'static Icon, size: f32, color: Color) -> El {
+    rune::icon(mark, size)
+        .color(color)
         .a11y_hidden()
         .role("presentation")
 }
 
-/// Points in the 20-box scaled to `size` (icons are square, so one factor).
-fn p(s: f32, x: f32, y: f32) -> [f32; 2] {
-    [x * s, y * s]
-}
+// ------------------------------------------------------------------ direction
 
-fn path(s: f32, points: &[(f32, f32)], closed: bool, width: f32, color: Color) -> Shape {
-    let pts: Vec<[f32; 2]> = points.iter().map(|(x, y)| p(s, *x, *y)).collect();
-    Shape::new().stroke_with(pts, closed, width * s, LineCap::Round, color)
-}
-
-fn circle_points(s: f32, cx: f32, cy: f32, r: f32) -> Vec<[f32; 2]> {
-    let steps = 24;
-    (0..steps)
-        .map(|i| {
-            let a = std::f32::consts::TAU * i as f32 / steps as f32;
-            [cx * s + a.cos() * r * s, cy * s + a.sin() * r * s]
-        })
-        .collect()
-}
+/// Back: the chevron the header's left control draws.
+const BACK: Icon = mark!("back", r#"<path d="M15 5.25 9 12l6 6.75"/>"#);
 
 pub fn back(size: f32, color: Color) -> El {
-    icon(size, move |[w, _]| {
-        let s = w / BOX;
-        path(
-            s,
-            &[(12.5, 4.0), (7.0, 10.0), (12.5, 16.0)],
-            false,
-            1.9,
-            color,
-        )
-    })
+    glyph(&BACK, size, color)
 }
+
+/// Forward: the hint that a row opens a page.
+const CHEVRON_RIGHT: Icon = mark!("chevron-right", r#"<path d="M9 5.25 15 12l-6 6.75"/>"#);
 
 pub fn chevron_right(size: f32, color: Color) -> El {
-    icon(size, move |[w, _]| {
-        let s = w / BOX;
-        path(
-            s,
-            &[(8.0, 4.5), (13.5, 10.0), (8.0, 15.5)],
-            false,
-            1.8,
-            color,
-        )
-    })
+    glyph(&CHEVRON_RIGHT, size, color)
 }
+
+// ------------------------------------------------------------------ actions
+
+/// Copy: two sheets, the near one whole, the far one tucked behind it.
+const COPY: Icon = mark!(
+    "copy",
+    r#"<rect x="8.6" y="8.6" width="12.4" height="12.4" rx="2.6"/><path d="M15.4 8.6V6.2a2.6 2.6 0 0 0-2.6-2.6H6.2A2.6 2.6 0 0 0 3.6 6.2v6.6a2.6 2.6 0 0 0 2.6 2.6h2.4"/>"#
+);
 
 pub fn copy(size: f32, color: Color) -> El {
-    icon(size, move |[w, _]| {
-        let s = w / BOX;
-        path(
-            s,
-            &[(7.5, 3.5), (16.5, 3.5), (16.5, 12.5), (13.0, 12.5)],
-            false,
-            1.7,
-            color,
-        )
-        .stroke_with(
-            path_points(s, &[(12.5, 7.5), (3.5, 7.5), (3.5, 16.5), (12.5, 16.5)]),
-            false,
-            1.7 * s,
-            LineCap::Round,
-            color,
-        )
-    })
+    glyph(&COPY, size, color)
 }
 
+/// Settings: an eight-tooth cog with a hollow hub. Sliders read as an equaliser at 21 pt, and
+/// ring knobs turn to mush at 17; a cog is the one signifier that survives every size.
+const SETTINGS: Icon = mark!(
+    "settings",
+    r#"<path d="M21.06 10.4 21.06 13.6 18.63 13.9 18.03 15.35 19.54 17.28 17.28 19.54 15.35 18.03 13.9 18.63 13.6 21.06 10.4 21.06 10.1 18.63 8.65 18.03 6.72 19.54 4.46 17.28 5.97 15.35 5.37 13.9 2.94 13.6 2.94 10.4 5.37 10.1 5.97 8.65 4.46 6.72 6.72 4.46 8.65 5.97 10.1 5.37 10.4 2.94 13.6 2.94 13.9 5.37 15.35 5.97 17.28 4.46 19.54 6.72 18.03 8.65 18.63 10.1Z"/><circle cx="12" cy="12" r="2.9"/>"#
+);
+
 pub fn settings(size: f32, color: Color) -> El {
-    icon(size, move |[w, _]| {
-        let s = w / BOX;
-        // Two rails with an outlined knob each: solid knobs disappear into the rail at 18 px.
-        let mut shape = path(s, &[(3.5, 7.0), (16.5, 7.0)], false, 1.8, color).stroke_with(
-            path_points(s, &[(3.5, 13.0), (16.5, 13.0)]),
-            false,
-            1.8 * s,
-            LineCap::Round,
-            color,
-        );
-        for (x, y) in [(13.0, 7.0), (7.0, 13.0)] {
-            shape = shape.fill(circle_points(s, x, y, 2.4), color).stroke_with(
-                circle_points(s, x, y, 2.4),
-                true,
-                1.2 * s,
-                LineCap::Round,
-                color,
-            );
-        }
-        shape
-    })
+    glyph(&SETTINGS, size, color)
 }
 
 /// Money leaving: an arrow straight up. The diagonal arrow it replaced read as a tick.
+const SEND: Icon = mark!(
+    "send",
+    r#"<path d="M12 19.4V5.2M6.6 10.6 12 5.2l5.4 5.4"/>"#
+);
+
 pub fn send(size: f32, color: Color) -> El {
-    icon(size, move |[w, _]| {
-        let s = w / BOX;
-        path(s, &[(10.0, 16.0), (10.0, 5.0)], false, 1.9, color).stroke_with(
-            path_points(s, &[(6.4, 8.6), (10.0, 5.0), (13.6, 8.6)]),
-            false,
-            1.9 * s,
-            LineCap::Round,
-            color,
-        )
-    })
+    glyph(&SEND, size, color)
 }
 
-/// Money arriving: an arrow straight down into a tray.
+/// Money arriving: the same arrow, reversed. The pair reads together, so neither carries a tray
+/// the other lacks.
+const RECEIVE: Icon = mark!(
+    "receive",
+    r#"<path d="M12 4.6v14.2M6.6 13.4 12 18.8l5.4-5.4"/>"#
+);
+
 pub fn receive(size: f32, color: Color) -> El {
-    icon(size, move |[w, _]| {
-        let s = w / BOX;
-        path(s, &[(10.0, 4.0), (10.0, 12.5)], false, 1.9, color)
-            .stroke_with(
-                path_points(s, &[(6.4, 9.0), (10.0, 12.6), (13.6, 9.0)]),
-                false,
-                1.9 * s,
-                LineCap::Round,
-                color,
-            )
-            .stroke_with(
-                path_points(s, &[(4.0, 14.5), (4.0, 16.5), (16.0, 16.5), (16.0, 14.5)]),
-                false,
-                1.9 * s,
-                LineCap::Round,
-                color,
-            )
-    })
+    glyph(&RECEIVE, size, color)
 }
 
-pub fn check(size: f32, color: Color) -> El {
-    icon(size, move |[w, _]| {
-        let s = w / BOX;
-        path(
-            s,
-            &[(4.0, 10.5), (8.0, 14.5), (16.0, 5.5)],
-            false,
-            2.0,
-            color,
-        )
-    })
-}
-
-pub fn alert(size: f32, color: Color) -> El {
-    icon(size, move |[w, _]| {
-        let s = w / BOX;
-        path(
-            s,
-            &[(10.0, 3.5), (17.5, 16.5), (2.5, 16.5)],
-            true,
-            1.7,
-            color,
-        )
-        .stroke_with(
-            path_points(s, &[(10.0, 8.0), (10.0, 11.8)]),
-            false,
-            1.8 * s,
-            LineCap::Round,
-            color,
-        )
-        .fill(circle_points(s, 10.0, 14.2, 0.95), color)
-    })
-}
-
-pub fn minimize(size: f32, color: Color) -> El {
-    icon(size, move |[w, _]| {
-        let s = w / BOX;
-        path(s, &[(5.5, 10.0), (14.5, 10.0)], false, 1.9, color)
-    })
-}
-
-pub fn close(size: f32, color: Color) -> El {
-    icon(size, move |[w, _]| {
-        let s = w / BOX;
-        path(s, &[(5.5, 5.5), (14.5, 14.5)], false, 1.9, color).stroke_with(
-            path_points(s, &[(14.5, 5.5), (5.5, 14.5)]),
-            false,
-            1.9 * s,
-            LineCap::Round,
-            color,
-        )
-    })
-}
+/// Refresh: an open ring with a solid, forward-pointing head in its gap. The corner bracket it
+/// replaced read as a square at 24 pt.
+const REFRESH: Icon = mark!(
+    "refresh",
+    r#"<path d="M19.61 14.77A8.1 8.1 0 1 1 13.41 4.02"/><path d="M17.94 4.82 12.91 6.88 13.91 1.16Z" fill="currentColor" stroke="none"/>"#
+);
 
 pub fn refresh(size: f32, color: Color) -> El {
-    icon(size, move |[w, _]| {
-        let s = w / BOX;
-        let start = -std::f32::consts::FRAC_PI_3;
-        let sweep = std::f32::consts::TAU * 0.8;
-        let arc: Vec<[f32; 2]> = (0..=18)
-            .map(|i| {
-                let a = start + sweep * i as f32 / 18.0;
-                [10.0 * s + a.cos() * 6.2 * s, 10.0 * s + a.sin() * 6.2 * s]
-            })
-            .collect();
-        let head: Vec<[f32; 2]> = [(13.6, 4.0), (16.2, 7.4), (12.2, 8.6)]
-            .iter()
-            .map(|(x, y)| p(s, *x, *y))
-            .collect();
-        Shape::new()
-            .stroke_with(arc, false, 1.7 * s, LineCap::Round, color)
-            .stroke_with(head, false, 1.7 * s, LineCap::Round, color)
-    })
+    glyph(&REFRESH, size, color)
 }
+
+// ------------------------------------------------------------------ status
+
+/// Confirm: a tick a touch heavier than the line icons, so it stays legible inside a small box.
+const CHECK: Icon = mark!(
+    "check",
+    r#"<path d="M4.9 12.6 9.8 17.4 19.3 7.1" stroke-width="2.1"/>"#
+);
+
+pub fn check(size: f32, color: Color) -> El {
+    glyph(&CHECK, size, color)
+}
+
+/// Caution: a triangle with a bar and a dot, not a drawn exclamation glyph.
+const ALERT: Icon = mark!(
+    "alert",
+    r#"<path d="M12 4.4 20.8 19.5H3.2z"/><path d="M12 9.6v4.8" stroke-width="2"/><circle cx="12" cy="17.3" r="1.05" fill="currentColor" stroke="none"/>"#
+);
+
+pub fn alert(size: f32, color: Color) -> El {
+    glyph(&ALERT, size, color)
+}
+
+// ------------------------------------------------------------------ objects
+
+/// A key: ring, shaft and two teeth, at the diagonal every key icon uses.
+const KEY: Icon = mark!(
+    "key",
+    r#"<circle cx="7.8" cy="7.8" r="3.5"/><path d="M10.3 10.3 20.2 20.2M16.5 16.5l2-2M18.6 18.6l1.8-1.8"/>"#
+);
 
 pub fn key(size: f32, color: Color) -> El {
-    icon(size, move |[w, _]| {
-        let s = w / BOX;
-        Shape::new()
-            .stroke_with(
-                circle_points(s, 7.2, 7.4, 3.0),
-                true,
-                1.7 * s,
-                LineCap::Round,
-                color,
-            )
-            .stroke_with(
-                path_points(s, &[(9.4, 9.6), (16.5, 16.7)]),
-                false,
-                1.7 * s,
-                LineCap::Round,
-                color,
-            )
-            .stroke_with(
-                path_points(s, &[(13.4, 13.6), (15.4, 11.6)]),
-                false,
-                1.7 * s,
-                LineCap::Round,
-                color,
-            )
-            .stroke_with(
-                path_points(s, &[(15.3, 15.5), (17.0, 13.8)]),
-                false,
-                1.7 * s,
-                LineCap::Round,
-                color,
-            )
-    })
+    glyph(&KEY, size, color)
 }
+
+/// A document with its folded corner: the backup file.
+const FILE: Icon = mark!(
+    "file",
+    r#"<path d="M13.6 3.4H6.9a2.4 2.4 0 0 0-2.4 2.4v12.4a2.4 2.4 0 0 0 2.4 2.4h10.2a2.4 2.4 0 0 0 2.4-2.4V8.6z"/><path d="M13.6 3.4v5.2h5.9"/>"#
+);
 
 pub fn file(size: f32, color: Color) -> El {
-    icon(size, move |[w, _]| {
-        let s = w / BOX;
-        Shape::new()
-            .stroke_with(
-                path_points(
-                    s,
-                    &[(5.0, 3.0), (11.8, 3.0), (16.0, 7.2), (16.0, 17.0), (5.0, 17.0)],
-                ),
-                true,
-                1.7 * s,
-                LineCap::Round,
-                color,
-            )
-            .stroke_with(
-                path_points(s, &[(11.8, 3.0), (11.8, 7.2), (16.0, 7.2)]),
-                false,
-                1.7 * s,
-                LineCap::Round,
-                color,
-            )
-    })
+    glyph(&FILE, size, color)
 }
+
+/// A shield: straight shoulders, a curved point. The lock screen's glyph and the token's guard.
+const SHIELD: Icon = mark!(
+    "shield",
+    r#"<path d="M12 3.5 4.8 6.2v5.2c0 4.3 2.8 7.4 7.2 9.2 4.4-1.8 7.2-4.9 7.2-9.2V6.2z"/>"#
+);
 
 pub fn shield(size: f32, color: Color) -> El {
-    icon(size, move |[w, _]| {
-        let s = w / BOX;
-        let outline = [
-            (10.0, 3.0),
-            (16.5, 5.5),
-            (16.5, 10.0),
-            (15.0, 13.5),
-            (10.0, 17.0),
-            (5.0, 13.5),
-            (3.5, 10.0),
-            (3.5, 5.5),
-        ];
-        path(s, &outline, true, 1.7, color)
-    })
+    glyph(&SHIELD, size, color)
 }
+
+/// The lock screen's shield: the same outline with a keyhole, so the one large glyph says both
+/// "protected" and "locked". A separate glyph because the keyhole turns to mush at 15 pt.
+const LOCK_SHIELD: Icon = mark!(
+    "lock-shield",
+    r#"<path d="M12 3.5 4.8 6.2v5.2c0 4.3 2.8 7.4 7.2 9.2 4.4-1.8 7.2-4.9 7.2-9.2V6.2z"/><circle cx="12" cy="10.4" r="1.95" fill="currentColor" stroke="none"/><path d="M12 11.5 13.6 15.1 10.4 15.1Z" fill="currentColor" stroke="none"/>"#
+);
+
+pub fn lock_shield(size: f32, color: Color) -> El {
+    glyph(&LOCK_SHIELD, size, color)
+}
+
+/// A bin: lid, handle and a can that tapers as it descends.
+const TRASH: Icon = mark!(
+    "trash",
+    r#"<path d="M4.2 6.4h15.6M9.6 6.4V4.9a1.5 1.5 0 0 1 1.5-1.5h1.8a1.5 1.5 0 0 1 1.5 1.5v1.5"/><path d="M6.3 6.4l.85 12.1a2 2 0 0 0 2 1.9h5.7a2 2 0 0 0 2-1.9l.85-12.1"/>"#
+);
 
 pub fn trash(size: f32, color: Color) -> El {
-    icon(size, move |[w, _]| {
-        let s = w / BOX;
-        Shape::new()
-            .stroke_with(
-                path_points(s, &[(3.5, 6.0), (16.5, 6.0)]),
-                false,
-                1.8 * s,
-                LineCap::Round,
-                color,
-            )
-            .stroke_with(
-                path_points(s, &[(8.0, 6.0), (8.0, 3.8), (12.0, 3.8), (12.0, 6.0)]),
-                false,
-                1.8 * s,
-                LineCap::Round,
-                color,
-            )
-            .stroke_with(
-                path_points(s, &[(5.5, 6.0), (6.4, 16.5), (13.6, 16.5), (14.5, 6.0)]),
-                false,
-                1.8 * s,
-                LineCap::Round,
-                color,
-            )
-    })
+    glyph(&TRASH, size, color)
 }
+
+/// The globe: a circle, its equator seen edge-on, and one meridian. On a front-facing sphere the
+/// equator is a straight diameter, so a curved one would read as a tilted planet.
+const GLOBE: Icon = mark!(
+    "globe",
+    r#"<circle cx="12" cy="12" r="8.4"/><path d="M3.6 12h16.8"/><ellipse cx="12" cy="12" rx="3.7" ry="8.4"/>"#
+);
 
 pub fn globe(size: f32, color: Color) -> El {
-    icon(size, move |[w, _]| {
-        let s = w / BOX;
-        Shape::new()
-            .stroke_with(
-                circle_points(s, 10.0, 10.0, 7.0),
-                true,
-                1.6 * s,
-                LineCap::Round,
-                color,
-            )
-            .stroke_with(
-                path_points(s, &[(3.2, 10.0), (16.8, 10.0)]),
-                false,
-                1.6 * s,
-                LineCap::Round,
-                color,
-            )
-            .stroke_with(
-                ellipse_points(s, 10.0, 10.0, 3.2, 7.0),
-                true,
-                1.6 * s,
-                LineCap::Round,
-                color,
-            )
-    })
+    glyph(&GLOBE, size, color)
 }
 
-fn ellipse_points(s: f32, cx: f32, cy: f32, rx: f32, ry: f32) -> Vec<[f32; 2]> {
-    let steps = 24;
-    (0..=steps)
-        .map(|i| {
-            let a = std::f32::consts::TAU * i as f32 / steps as f32;
-            [cx * s + a.cos() * rx * s, cy * s + a.sin() * ry * s]
-        })
-        .collect()
-}
+/// A wallet: the body, a clasp that bulges into it, and the clasp's stud. The outline breaks at
+/// the clasp so the two never draw the same edge twice.
+const WALLET: Icon = mark!(
+    "wallet",
+    r#"<path d="M20 9V7a3 3 0 0 0-3-3H6.6A3.6 3.6 0 0 0 3 7.6v8.8a3.6 3.6 0 0 0 3.6 3.6H17a3 3 0 0 0 3-3v-2"/><path d="M20 9h-4.2a3 3 0 0 0 0 6H20"/><circle cx="18.2" cy="12" r="1" fill="currentColor" stroke="none"/>"#
+);
 
 pub fn wallet(size: f32, color: Color) -> El {
-    icon(size, move |[w, _]| {
-        let s = w / BOX;
-        Shape::new()
-            .stroke_with(
-                rect_outline(s, 3.0, 5.0, 17.0, 15.5),
-                true,
-                1.7 * s,
-                LineCap::Round,
-                color,
-            )
-            .stroke_with(
-                path_points(s, &[(3.0, 8.0), (13.0, 8.0), (13.0, 12.5), (3.0, 12.5)]),
-                false,
-                1.7 * s,
-                LineCap::Round,
-                color,
-            )
-            .fill(circle_points(s, 13.6, 10.25, 1.0), color)
-    })
+    glyph(&WALLET, size, color)
 }
 
-/// Three finder squares and a few data modules: the address-scanner placeholder.
+/// Three finder squares and data modules: the address-scanner placeholder.
+const QR: Icon = mark!(
+    "qr",
+    r#"<rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="5.3" y="5.3" width="2.4" height="2.4" rx="0.5" fill="currentColor" stroke="none"/><rect x="16.3" y="5.3" width="2.4" height="2.4" rx="0.5" fill="currentColor" stroke="none"/><rect x="5.3" y="16.3" width="2.4" height="2.4" rx="0.5" fill="currentColor" stroke="none"/><path d="M14.2 14.2h2.2v2.2h-2.2zM18.8 14.2h2v2h-2zM14.2 18.8h2.2v2.2h-2.2z" fill="currentColor" stroke="none"/>"#
+);
+
 pub fn qr(size: f32, color: Color) -> El {
-    icon(size, move |[w, _]| {
-        let s = w / BOX;
-        let mut shape = Shape::new();
-        for (x, y) in [(3.0, 3.0), (13.4, 3.0), (3.0, 13.4)] {
-            shape = shape.stroke_with(
-                rect_outline(s, x, y, x + 3.6, y + 3.6),
-                true,
-                1.7 * s,
-                LineCap::Round,
-                color,
-            );
-            shape = shape.fill(rect_fill(s, x + 1.2, y + 1.2, x + 2.4, y + 2.4), color);
-        }
-        shape
-            .fill(rect_fill(s, 13.4, 13.4, 14.8, 14.8), color)
-            .fill(rect_fill(s, 16.1, 13.4, 17.0, 14.8), color)
-            .fill(rect_fill(s, 13.4, 16.1, 14.8, 17.0), color)
-    })
+    glyph(&QR, size, color)
 }
 
 /// A camera body with a lens, for the live-scan status line.
+const CAMERA: Icon = mark!(
+    "camera",
+    r#"<rect x="2.8" y="6.6" width="18.4" height="12.8" rx="3"/><path d="M8.4 6.6l1.35-2.3h4.5l1.35 2.3"/><circle cx="12" cy="13" r="3.7"/>"#
+);
+
 pub fn camera(size: f32, color: Color) -> El {
-    icon(size, move |[w, _]| {
-        let s = w / BOX;
-        Shape::new()
-            .stroke_with(
-                rect_outline(s, 2.8, 6.2, 17.2, 16.4),
-                true,
-                1.6 * s,
-                LineCap::Round,
-                color,
-            )
-            .stroke_with(
-                path_points(s, &[(7.0, 6.2), (8.2, 4.0), (11.8, 4.0), (13.0, 6.2)]),
-                false,
-                1.6 * s,
-                LineCap::Round,
-                color,
-            )
-            .stroke_with(
-                circle_points(s, 10.0, 11.3, 3.0),
-                true,
-                1.6 * s,
-                LineCap::Round,
-                color,
-            )
-    })
+    glyph(&CAMERA, size, color)
 }
 
-fn rect_fill(s: f32, x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<[f32; 2]> {
-    path_points(s, &[(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+// ------------------------------------------------------------------ window
+
+/// The titlebar's minimize: one short rule, the same weight as close.
+const MINIMIZE: Icon = mark!("minimize", r#"<path d="M5.4 12h13.2" stroke-width="2"/>"#);
+
+pub fn minimize(size: f32, color: Color) -> El {
+    glyph(&MINIMIZE, size, color)
 }
 
-fn rect_outline(s: f32, x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<[f32; 2]> {
-    let mut pts = path_points(s, &[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
-    pts.push(p(s, x0, y0));
-    pts
+/// The titlebar's close: two crossing rules.
+const CLOSE: Icon = mark!(
+    "close",
+    r#"<path d="M6.2 6.2 17.8 17.8M17.8 6.2 6.2 17.8" stroke-width="2"/>"#
+);
+
+pub fn close(size: f32, color: Color) -> El {
+    glyph(&CLOSE, size, color)
 }
 
-fn path_points(s: f32, points: &[(f32, f32)]) -> Vec<[f32; 2]> {
-    points.iter().map(|(x, y)| p(s, *x, *y)).collect()
-}
+// ------------------------------------------------------------- svg glyphs
+
+/// The New action's plus. It is SVG, not a canvas polygon: the round caps and the weight stay
+/// exact at every scale, and the long 24-unit box leaves the glyph airy inside its button.
+pub const PLUS: Icon = Icon::svg(
+    "plus",
+    r#"<svg viewBox="0 0 24 24"><path d="M12 5.75V18.25M5.75 12H18.25" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>"#,
+);
 
 // ------------------------------------------------------------- asset marks
 

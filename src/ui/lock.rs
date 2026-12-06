@@ -24,7 +24,7 @@ pub fn lock(s: &State, t: &AppTheme) -> El {
             .pt(26.0)
             .pb(4.0)
             .center()
-            .child(icons::shield(42.0, t.brand)),
+            .child(icons::lock_shield(42.0, t.brand)),
     );
 
     match s.lock.stage {
