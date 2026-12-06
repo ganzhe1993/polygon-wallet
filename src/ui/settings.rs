@@ -1,8 +1,8 @@
-//! Application settings: the app password, language, the bottom-bar block, and about. Wallet
-//! records are managed from the wallet detail page.
+//! Application settings: appearance, language, the bottom-bar block, the cloud ids, the app
+//! password, and about. Wallet records are managed from the wallet detail page.
 
 use rune::{Align, El, col, el, row, text};
-use rune_kit::{Kit, Slider};
+use rune_kit::{Kit, SegmentedControl, Slider};
 
 use crate::app::{LayoutField, State};
 use crate::i18n::{self, NATIVE_NAMES};
@@ -17,6 +17,27 @@ const STEP: f32 = 1.0;
 pub fn app_settings(s: &State, t: &AppTheme) -> El {
     let k = crate::theme::kit(t.dark);
     let mut items: Vec<El> = Vec::new();
+
+    // --- appearance: follow the host, or pin a palette. A segment is one tap and shows the
+    // current choice; `view` re-derives the theme from `State::appearance` every frame, so the
+    // whole window repaints in the new palette without a restart.
+    items.push(ui::section(t, t!("as.appearance")));
+    items.push(
+        ui::card(t).key("as/appearance").child(
+            SegmentedControl::new(
+                &[
+                    t!("as.appearance_system"),
+                    t!("as.appearance_light"),
+                    t!("as.appearance_dark"),
+                ],
+                Some(s.appearance.index()),
+            )
+            .label(t!("as.appearance"))
+            .width(None)
+            .on_pick(|s: &mut State, picked, _tx| s.set_appearance(picked))
+            .build(&k),
+        ),
+    );
 
     // --- language: a 3 × 3 grid of equal cells, one row of three per line
     items.push(ui::section(t, t!("as.language")));

@@ -246,6 +246,9 @@ targets. Desktop is not the default assumption.
   in `view`.
 - Colours, sizes and motion come from `theme::AppTheme`, `theme::kit(dark)`, `theme::metrics` and
   `ui::*` text styles; never a raw `Color`, px size or duration at a call site.
+- The palette is chosen once, in `view`: `s.appearance.dark(cx.system_dark())`. A screen receives
+  its `AppTheme` and never reads the system appearance itself, so Settings' System/light/dark
+  choice reaches every layer, including the lock screen, the titlebar and the sheets.
 - Floating layers you own (toast, sheet, scrim) are siblings of the screen attached by
   `view.rs`, not children of the scroll body; give them
   `.absolute(0.0, 0.0).w_full().h_full()`. A bare `el()` root stacks children at the origin.

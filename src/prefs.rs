@@ -19,6 +19,9 @@ pub struct Prefs {
     /// The catalog tag (`zh-CN`, `ru`); empty means "use the system locale".
     #[serde(default)]
     pub locale: String,
+    /// 0 = follow the system theme, 1 = light, 2 = dark (`model::Appearance::index`).
+    #[serde(default)]
+    pub appearance: u8,
     #[serde(default = "default_bottom_h")]
     pub bottom_h: f32,
     #[serde(default)]
@@ -41,6 +44,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             locale: String::new(),
+            appearance: 0,
             bottom_h: default_bottom_h(),
             bottom_offset: 0.0,
             cf_account: String::new(),
@@ -100,6 +104,7 @@ mod tests {
         let path = temp_path();
         let prefs = Prefs {
             locale: "zh-CN".into(),
+            appearance: 2,
             bottom_h: 86.0,
             bottom_offset: -4.0,
             cf_account: "023e105f4ecef8ad9ca31a8372d0c353".into(),

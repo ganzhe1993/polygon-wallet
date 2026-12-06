@@ -13,8 +13,8 @@ use crate::theme::theme;
 use crate::ui;
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let dark = cx.system_dark();
-    let t = theme(dark);
+    // The settings choice pins a palette; the default follows the host every frame.
+    let t = theme(s.appearance.dark(cx.system_dark()));
     // The launch lock owns the window before anything else: not even the setup gate is drawn
     // until the system (or the app-password fallback) passes. Checked here rather than in every
     // handler so no wallet screen can be reached around it.

@@ -183,6 +183,7 @@ const SCENES: &[(&str, fn(&mut State))] = &[
     ("backup-ru", scene_backup_ru),
     ("backup-hi", scene_backup_hi),
     ("settings-app", scene_settings_app),
+    ("settings-light", scene_settings_light),
     ("password-change", scene_password_change),
     ("guide", scene_guide),
     ("guide-ru", scene_guide_ru),
@@ -619,6 +620,13 @@ fn scene_settings_app(s: &mut State) {
     s.cf_account = "023e105f4ecef8ad9ca31a8372d0c353".into();
     s.cf_database = "8d2f7e2a-0000-4000-8000-000000000000".into();
     s.open_app_settings();
+}
+
+/// The appearance block's light choice: an explicit palette must redraw the whole window even
+/// when the host reports dark, so the snapshot proves the override reaches every screen layer.
+fn scene_settings_light(s: &mut State) {
+    scene_settings_app(s);
+    s.appearance = model::Appearance::Light;
 }
 
 fn scene_guide(s: &mut State) {
@@ -2776,12 +2784,14 @@ mod tests {
         let mut state = State::with_fixtures();
         state.apply_prefs(&crate::prefs::Prefs {
             locale: "ru".into(),
+            appearance: 2,
             bottom_h: 999.0,
             bottom_offset: -999.0,
             cf_account: "account".into(),
             cf_database: "database".into(),
         });
         assert_eq!(state.locale, i18n::index_of("ru").expect("ru catalog"));
+        assert_eq!(state.appearance, model::Appearance::Dark);
         assert_eq!(
             state.layout.bottom_h,
             *LayoutField::BottomHeight.range().end()
@@ -2790,6 +2800,12 @@ mod tests {
             state.layout.bottom_offset,
             *LayoutField::BottomOffset.range().start()
         );
+        // A hand-edited value outside the three choices is the system default, not a panic.
+        state.apply_prefs(&crate::prefs::Prefs {
+            appearance: 9,
+            ..crate::prefs::Prefs::default()
+        });
+        assert_eq!(state.appearance, model::Appearance::System);
         state.set_locale(0);
     }
 
@@ -3284,6 +3300,56 @@ mod tests {
             crate::ui::PHONE,
             "the interface block is a phone setting"
         );
+        assert!(rt.find("as/appearance").is_some(), "the theme block is here");
+    }
+
+    #[test]
+    fn the_appearance_block_pins_a_palette_or_follows_the_host() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_settings_app(&mut rt.state);
+        settle(&mut rt);
+        // The runtime's host is dark, and following it is the default.
+        assert_eq!(rt.state.appearance, model::Appearance::System);
+        assert!(rt.state.appearance.dark(true));
+        assert!(!rt.state.appearance.dark(false));
+
+        let rects: Vec<[f32; 4]> = (0..3)
+            .map(|index| {
+                rt.presented(&format!("segment{index}"))
+                    .unwrap_or_else(|| panic!("no appearance segment {index}"))
+                    .0
+            })
+            .collect();
+        assert!(
+            rects
+                .windows(2)
+                .all(|pair| pair[0][0] + pair[0][2] <= pair[1][0] + 0.5),
+            "the three choices sit side by side: {rects:?}"
+        );
+        assert!(
+            rects.iter().all(|rect| rect[1] + rect[3] <= model::PHONE_H),
+            "the block is laid out on screen: {rects:?}"
+        );
+
+        tap(&mut rt, "segment1");
+        assert_eq!(
+            rt.state.appearance,
+            model::Appearance::Light,
+            "the light segment pins a light palette"
+        );
+        assert!(
+            !rt.state.appearance.dark(true),
+            "an explicit choice beats a dark host"
+        );
+        tap(&mut rt, "segment2");
+        assert_eq!(rt.state.appearance, model::Appearance::Dark);
+        assert!(
+            rt.state.appearance.dark(false),
+            "dark stays dark on a light host"
+        );
+        tap(&mut rt, "segment0");
+        assert_eq!(rt.state.appearance, model::Appearance::System);
     }
 
     #[test]

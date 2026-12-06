@@ -15,6 +15,42 @@ pub const PHONE_H: f32 = 844.0;
 /// iPad's shortest side (744). A phone turned sideways keeps this side short and stays a phone.
 pub const TABLET_MIN_SIDE: f32 = 600.0;
 
+// ------------------------------------------------------------- appearance
+
+/// Which palette the view draws. `System` is the default and is re-read on every frame, so the
+/// app follows a host that switches its dark mode while running; the other two pin a palette for
+/// a user who wants the opposite of the device's setting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Appearance {
+    /// Settings-control order, and the order the value is read back in from `prefs.json`.
+    pub const ALL: [Appearance; 3] = [Appearance::System, Appearance::Light, Appearance::Dark];
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    /// A hand-edited preference outside the three choices falls back to `System`.
+    pub fn from_index(index: usize) -> Appearance {
+        Self::ALL.get(index).copied().unwrap_or(Appearance::System)
+    }
+
+    /// The palette to draw: the explicit choice, or the host's current setting for `System`.
+    pub fn dark(self, system_dark: bool) -> bool {
+        match self {
+            Appearance::System => system_dark,
+            Appearance::Light => false,
+            Appearance::Dark => true,
+        }
+    }
+}
+
 // ---------------------------------------------------------------- networks
 
 /// The app talks to one chain only: Polygon PoS mainnet. No testnet mode, no switching.

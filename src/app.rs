@@ -18,7 +18,7 @@ use crate::chain::{self, ActivityCursor, ActivityPage, Chain, ChainError, Fees, 
 use crate::gate;
 use crate::keys::{self, KeyError};
 use crate::keystore::{self, Vault, VaultError};
-use crate::model::{self, Asset, Network, SendFailure, SignPhase, Transfer, Wallet};
+use crate::model::{self, Appearance, Asset, Network, SendFailure, SignPhase, Transfer, Wallet};
 use crate::remote::{self, Remote, RemoteError};
 use crate::scan::{self, ScanEvent};
 use crate::store;
@@ -580,6 +580,8 @@ pub struct State {
     pub selected: Option<usize>,
     pub network: Network,
     pub locale: usize,
+    /// Light, dark, or whatever the host currently uses. Only `view` reads it to pick a palette.
+    pub appearance: Appearance,
     /// Wall-clock milliseconds, refreshed by `poll`.
     pub now: i64,
     pub create: CreateForm,
@@ -745,6 +747,7 @@ impl State {
             selected: None,
             network: Network::Mainnet,
             locale: crate::i18n::locale(),
+            appearance: Appearance::System,
             now,
             create: CreateForm::default(),
             send: SendForm::default(),
@@ -2010,6 +2013,7 @@ impl State {
             crate::i18n::index_of(&prefs.locale).unwrap_or_else(crate::i18n::detect_locale);
         self.locale = locale;
         crate::i18n::set_locale(locale);
+        self.appearance = Appearance::from_index(prefs.appearance as usize);
         self.layout.bottom_h = LayoutField::BottomHeight.clamp(prefs.bottom_h);
         self.layout.bottom_offset = LayoutField::BottomOffset.clamp(prefs.bottom_offset);
         self.cf_account = prefs.cf_account.clone();
@@ -2024,6 +2028,7 @@ impl State {
         }
         let prefs = crate::prefs::Prefs {
             locale: crate::i18n::LOCALES[self.locale].0.to_string(),
+            appearance: self.appearance.index() as u8,
             bottom_h: self.layout.bottom_h,
             bottom_offset: self.layout.bottom_offset,
             cf_account: self.cf_account.clone(),
@@ -2045,6 +2050,13 @@ impl State {
     pub fn set_locale(&mut self, index: usize) {
         self.locale = index.min(crate::i18n::NATIVE_NAMES.len() - 1);
         crate::i18n::set_locale(self.locale);
+        self.persist_prefs();
+    }
+
+    /// Pins the palette, or hands it back to the host. The settings screen passes the segment
+    /// index, which is also the stored preference value.
+    pub fn set_appearance(&mut self, index: usize) {
+        self.appearance = Appearance::from_index(index);
         self.persist_prefs();
     }
 
