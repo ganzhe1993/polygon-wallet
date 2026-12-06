@@ -117,6 +117,7 @@
   "history.empty_body": "该钱包的转入和转出记录会显示在这里。",
   "history.empty_title": "暂无交易",
   "history.end": "已到交易记录末尾",
+  "history.explorer": "在区块浏览器中查看全部",
   "history.failed": "无法加载更多交易记录。",
   "history.load_more": "加载更多",
   "history.loading": "正在加载交易记录…",

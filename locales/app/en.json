@@ -117,6 +117,7 @@
   "history.empty_body": "Transfers in and out of this wallet will appear here.",
   "history.empty_title": "No transactions yet",
   "history.end": "End of history",
+  "history.explorer": "View all on explorer",
   "history.failed": "Could not load more transactions.",
   "history.load_more": "Load more",
   "history.loading": "Loading transactions…",

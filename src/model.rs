@@ -36,9 +36,8 @@ impl Network {
 
     /// `https://polygonscan.com/address/0x…`
     ///
-    /// The detail page no longer shows the address block, so nothing calls this today; it stays
-    /// as the network seam so a URL never has to be written inside a screen when one does.
-    #[allow(dead_code)]
+    /// The Transactions screen links here for the full picture: the explorer lists every
+    /// transaction for the address, not only the POL/USDT/USDC transfers this app shows.
     pub fn explorer_address(self, address: &str) -> String {
         format!("https://polygonscan.com/address/{address}")
     }

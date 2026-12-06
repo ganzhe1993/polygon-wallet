@@ -117,6 +117,7 @@
   "history.empty_body": "이 지갑의 입금과 출금 내역이 여기에 표시됩니다.",
   "history.empty_title": "아직 거래가 없습니다",
   "history.end": "내역 끝",
+  "history.explorer": "블록 탐색기에서 전체 보기",
   "history.failed": "거래 내역을 더 불러오지 못했습니다.",
   "history.load_more": "더 불러오기",
   "history.loading": "거래 내역을 불러오는 중…",

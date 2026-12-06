@@ -2119,6 +2119,26 @@ mod tests {
         assert!(rt.presented("history/load-more").is_some());
     }
 
+    /// The explorer link belongs to the Transactions screen itself, above the list: the detail
+    /// this app does not show stays one press away even when thousands of rows are loaded.
+    #[test]
+    fn history_offers_the_full_explorer_above_the_list() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_home_activity(&mut rt.state);
+        settle(&mut rt);
+        tap(&mut rt, "home/activity-all");
+
+        let ([_, link_y, ..], _) = rt
+            .presented("history/explorer")
+            .expect("the history screen links to the explorer");
+        let ([_, list_y, ..], _) = rt.presented("history/list").expect("the history list");
+        assert!(
+            link_y < list_y,
+            "the explorer link sits above the list: {link_y} vs {list_y}"
+        );
+    }
+
     /// A transfer row is a button: it opens the same detail dialog from the home preview and the
     /// history list, and the panel is centred at 90% of the phone's width (the app's `90vw`).
     #[test]

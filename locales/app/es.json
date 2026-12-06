@@ -117,6 +117,7 @@
   "history.empty_body": "Aquí aparecerán las transferencias de entrada y salida de esta cartera.",
   "history.empty_title": "Aún no hay transacciones",
   "history.end": "Fin del historial",
+  "history.explorer": "Ver todo en el explorador",
   "history.failed": "No se pudieron cargar más transacciones.",
   "history.load_more": "Cargar más",
   "history.loading": "Cargando transacciones…",

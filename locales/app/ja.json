@@ -117,6 +117,7 @@
   "history.empty_body": "このウォレットへの入出金がここに表示されます。",
   "history.empty_title": "取引はまだありません",
   "history.end": "履歴の最後です",
+  "history.explorer": "ブロックエクスプローラーで全て表示",
   "history.failed": "追加の取引を読み込めませんでした。",
   "history.load_more": "さらに読み込む",
   "history.loading": "取引を読み込み中…",
