@@ -136,6 +136,7 @@
   "home.remove_action": "ウォレットを削除",
   "home.remove_confirm": "クラウドデータベースから {{name}} を削除しますか？",
   "home.remove_note": "Cloudflare のデータベースからこのウォレットを削除します。先に残高を送ってください。バックアップがなければ復元できません。",
+  "home.remove_password_hint": "このウォレットの秘密鍵を暗号化しているアプリのパスワードを入力してください。一致するまで削除は実行されません。",
   "home.section_backup": "バックアップ",
   "home.section_danger": "危険な操作",
   "home.send": "送金",

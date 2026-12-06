@@ -201,7 +201,7 @@ pub fn home(s: &State, t: &AppTheme) -> El {
                             .fill(t.danger_soft)
                             .hover(t.danger.alpha(0.2))
                             .motion(rune::tok::motion::SNAPPY)
-                            .on_press(|s: &mut State| s.wallet_detail.removing = true)
+                            .on_press(|s: &mut State| s.open_remove())
                             .child(icons::trash(16.0, t.danger))
                             .child(text(t!("home.remove")).font(ui::LABEL).color(t.danger)),
                     ),

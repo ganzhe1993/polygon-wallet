@@ -481,26 +481,35 @@ where
 }
 
 /// [`secondary`] in the danger colour, for the action a confirmation exists to guard.
-pub fn danger_tx<F>(t: &AppTheme, label: impl Into<String>, key: &str, on: F) -> El
+/// `enabled` is how a confirmation that needs an answer says so: a disabled button keeps its
+/// place and its label, takes no press and reads faint, rather than disappearing mid-dialog.
+pub fn danger_tx<F>(t: &AppTheme, label: impl Into<String>, key: &str, enabled: bool, on: F) -> El
 where
     F: Fn(&mut State, &mut rune::Tx) + 'static,
 {
     let label = label.into();
-    row()
+    let base = row()
         .key(key)
         .role("button")
         .label(label.clone())
-        .focusable(true)
+        .focusable(enabled)
+        .disabled(!enabled)
         .w_full()
         .h(46.0)
         .radius(14.0)
         .center()
-        .fill(t.danger_soft)
-        .hover(t.danger.alpha(0.22))
-        .press(t.danger_soft)
-        .motion(motion::SNAPPY)
-        .on_press_tx(on)
-        .child(text(label).font(LABEL).color(t.danger))
+        .motion(motion::SNAPPY);
+    if enabled {
+        base.fill(t.danger_soft)
+            .hover(t.danger.alpha(0.22))
+            .press(t.danger_soft)
+            .on_press_tx(on)
+            .child(text(label).font(LABEL).color(t.danger))
+    } else {
+        base.fill(t.surface_2)
+            .border(1.0, t.line)
+            .child(text(label).font(LABEL).color(t.faint))
+    }
 }
 
 /// [`nav_row`] for an action that needs the runtime (copying, opening a link).
@@ -910,11 +919,13 @@ pub fn toast(t: &AppTheme, message: &str) -> El {
 
 /// A confirmation dialog: a scrim that calls `on_dismiss`, and a panel centred on both axes at
 /// 90% of the screen width (the phone-sized equivalent of `90vw`), carrying a title, one line of
-/// body text, and the actions. Keys: `sheet`, `sheet/panel`.
+/// body text, optional extra content (a field the answer needs) and the actions.
+/// Keys: `sheet`, `sheet/panel`.
 pub fn sheet<F>(
     t: &AppTheme,
     title: impl Into<String>,
     body: impl Into<String>,
+    content: Option<El>,
     actions: Vec<El>,
     on_dismiss: F,
 ) -> El
@@ -922,6 +933,36 @@ where
     F: Fn(&mut State) + Clone + 'static,
 {
     let dismiss = on_dismiss.clone();
+    let mut panel = col()
+        .key("sheet/panel")
+        .w_frac(0.9)
+        .gap(12.0)
+        .padding(20.0)
+        .pb(24.0)
+        .radius(24.0)
+        .fill(t.surface)
+        .border(1.0, t.line)
+        .shadow(0.0, 40.0, t.shadow)
+        // A press inside the panel is the dialog's, not a dismissal. Without this a tap on the
+        // body text, or on a control that is disabled, walks up to the scrim's on_dismiss.
+        .on_press(|_: &mut State| {})
+        .child(
+            text(title.into())
+                .font(HEADING)
+                .color(t.text)
+                .w_full()
+                .wrap(),
+        )
+        .child(
+            text(body.into())
+                .font(BODY_LH)
+                .color(t.muted)
+                .w_full()
+                .wrap(),
+        );
+    if let Some(content) = content {
+        panel = panel.child(content);
+    }
     col()
         .key("sheet")
         .absolute(0.0, 0.0)
@@ -930,34 +971,7 @@ where
         .center()
         .fill(Color::BLACK.alpha(0.45))
         .on_press(move |s: &mut State| dismiss(s))
-        .child(
-            col()
-                .key("sheet/panel")
-                .w_frac(0.9)
-                .gap(12.0)
-                .padding(20.0)
-                .pb(24.0)
-                .radius(24.0)
-                .fill(t.surface)
-                .border(1.0, t.line)
-                .shadow(0.0, 40.0, t.shadow)
-                .child(
-                    text(title.into())
-                        .font(HEADING)
-                        .color(t.text)
-                        .w_full()
-                        .wrap(),
-                )
-                .child(
-                    text(body.into())
-                        .font(BODY_LH)
-                        .color(t.muted)
-                        .w_full()
-                        .wrap(),
-                )
-                .child(el().h(4.0))
-                .children(actions),
-        )
+        .child(panel.child(el().h(4.0)).children(actions))
 }
 
 /// A dialog whose body is a list of elements rather than a title and one paragraph, for content

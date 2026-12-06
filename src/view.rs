@@ -4,9 +4,10 @@
 //! Pure: it reads `State` and the theme, and returns elements. Every handler it attaches only
 //! queues a method on `State`; nothing here touches keys, files or the network.
 
-use rune::{Cx, El, col, el};
+use rune::{Cx, El, col, el, text};
 
 use crate::app::{LockStage, Screen, State};
+use crate::t;
 use crate::theme::theme;
 use crate::ui;
 
@@ -107,28 +108,64 @@ fn has_titlebar(_cx: &Cx<State>) -> bool {
     false
 }
 
-/// The one confirmation that guards a destructive action. Nothing is deleted until it is answered.
+/// The one confirmation that guards a destructive action. Nothing is deleted until it is
+/// answered with the wallet password that encrypts the private key; the button stays disabled
+/// while the field is empty, and state clears the field on every way out.
 fn remove_sheet(s: &State, t: &crate::theme::AppTheme) -> El {
     let name = s.wallet().map(|w| w.name.clone()).unwrap_or_default();
+    let k = crate::theme::kit(t.dark);
+    let mut content = col()
+        .w_full()
+        .gap(8.0)
+        .child(ui::labelled(
+            &k,
+            t!("lock.password_label"),
+            ui::input(
+                &k,
+                "home/remove-password",
+                &s.wallet_detail.remove_password,
+                |s: &mut State| &mut s.wallet_detail.remove_password,
+                t!("lock.password_placeholder"),
+                true,
+            ),
+        ))
+        .child(
+            text(t!("home.remove_password_hint"))
+                .font(ui::CAPTION_LH)
+                .color(t.faint)
+                .w_full()
+                .wrap(),
+        );
+    if let Some(error) = s.wallet_detail.remove_error {
+        content = content.child(
+            text(crate::i18n::t(error))
+                .font(ui::CAPTION_LH)
+                .color(t.danger)
+                .w_full()
+                .wrap(),
+        );
+    }
     ui::sheet(
         t,
         crate::i18n::tf("home.remove_confirm", &[("name", &name)]),
         crate::i18n::t("home.remove_note"),
+        Some(content),
         vec![
             ui::danger_tx(
                 t,
                 crate::i18n::t("home.remove_action"),
                 "home/remove-confirm",
+                !s.wallet_detail.remove_password.text.is_empty(),
                 |s: &mut State, tx: &mut rune::Tx| s.remove_wallet(tx.clock()),
             ),
             ui::secondary(
                 t,
                 crate::i18n::t("common.cancel"),
                 "home/remove-cancel",
-                |s: &mut State| s.wallet_detail.removing = false,
+                |s: &mut State| s.cancel_remove(),
             ),
         ],
-        |s: &mut State| s.wallet_detail.removing = false,
+        |s: &mut State| s.cancel_remove(),
     )
 }
 

@@ -151,6 +151,7 @@ const SCENES: &[(&str, fn(&mut State))] = &[
     ("scan", scene_scan),
     ("home-rename", scene_home_rename),
     ("home-remove", scene_home_remove),
+    ("home-remove-error", scene_home_remove_error),
     ("backup-warning", scene_backup_warning),
     ("backup-options", scene_backup_options),
     ("backup-qr", scene_backup_qr),
@@ -447,7 +448,13 @@ fn scene_home_rename(s: &mut State) {
 
 fn scene_home_remove(s: &mut State) {
     scene_home(s);
-    s.wallet_detail.removing = true;
+    s.open_remove();
+}
+
+fn scene_home_remove_error(s: &mut State) {
+    scene_home_remove(s);
+    s.wallet_detail.remove_password = TextEdit::new("wrong password");
+    s.wallet_detail.remove_error = Some("lock.wrong_password");
 }
 
 /// A neutral private key for the backup scenes. It is not a vault key: the fixture writes it
@@ -1524,10 +1531,11 @@ mod tests {
     fn removing_a_wallet_leaves_the_others() {
         let _locale = i18n::test_guard();
         let mut rt = rt(State::with_fixtures());
+        bind_password(&mut rt.state);
         scene_home(&mut rt.state);
-        rt.frame(0.0);
-        rt.state.wallet_detail.removing = true;
         settle(&mut rt);
+        rt.state.open_remove();
+        rt.state.wallet_detail.remove_password = TextEdit::new(TEST_APP_PASSWORD);
         let before = rt.state.wallets.len();
         rt.state.remove_wallet(0.0);
         settle(&mut rt);
@@ -1535,6 +1543,51 @@ mod tests {
         assert_eq!(rt.state.screen, Screen::List);
         assert!(rt.state.selected.is_none());
         assert!(rt.presented("toast").is_some());
+    }
+
+    /// Deleting a cloud row asks for the password that opens the wallet keys. An empty field
+    /// presses nothing, a wrong password keeps the sheet open with an error, and only the right
+    /// one removes the wallet.
+    #[test]
+    fn removing_a_wallet_needs_the_wallet_password() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        bind_password(&mut rt.state);
+        scene_home(&mut rt.state);
+        settle(&mut rt);
+        rt.state.open_remove();
+        settle(&mut rt);
+        assert!(
+            rt.presented("home/remove-password").is_some(),
+            "the confirmation holds the password field"
+        );
+        let before = rt.state.wallets.len();
+
+        tap(&mut rt, "home/remove-confirm");
+        assert_eq!(rt.state.wallets.len(), before, "an empty field deletes nothing");
+        assert!(rt.state.wallet_detail.removing, "the sheet stays open");
+
+        type_into(&mut rt, "home/remove-password", "not the password");
+        tap(&mut rt, "home/remove-confirm");
+        assert_eq!(rt.state.wallets.len(), before, "a wrong password deletes nothing");
+        assert_eq!(
+            rt.state.wallet_detail.remove_error,
+            Some("lock.wrong_password")
+        );
+        assert!(rt.state.wallet_detail.removing, "the sheet stays open");
+        assert!(
+            rt.state.wallet_detail.remove_password.text.is_empty(),
+            "the rejected password is cleared"
+        );
+
+        type_into(&mut rt, "home/remove-password", TEST_APP_PASSWORD);
+        tap(&mut rt, "home/remove-confirm");
+        assert_eq!(rt.state.wallets.len(), before - 1);
+        assert_eq!(rt.state.screen, Screen::List);
+        assert!(
+            rt.state.wallet_detail.remove_password.text.is_empty(),
+            "the password does not outlive the sheet"
+        );
     }
 
     #[test]
@@ -1548,7 +1601,7 @@ mod tests {
             rt.find("home/remove").is_some(),
             "the remove button is mounted"
         );
-        rt.state.wallet_detail.removing = true;
+        rt.state.open_remove();
         settle(&mut rt);
         assert!(rt.presented("sheet").is_some(), "the sheet is on screen");
         let ([x, y, w, h], _) = rt.presented("sheet/panel").expect("the dialog panel");

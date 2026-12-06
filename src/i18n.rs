@@ -288,7 +288,7 @@ mod tests {
         set_locale(0);
         assert_eq!(
             tf("home.remove_confirm", &[("name", "Test")]),
-            "Remove Test from your cloud database?"
+            "Delete Test from your cloud database?"
         );
         assert_eq!(tn("list.count", 1), "1 wallet");
         assert_eq!(tn("list.count", 3), "3 wallets");

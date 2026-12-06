@@ -301,6 +301,11 @@ right.
   replacement with the same copy/paste/acknowledge ritual, and re-seals that one record: no wallet
   key is downloaded, re-encrypted or re-uploaded, because every wallet key is sealed by the master
   and the master does not change. Backups already made keep the old password.
+- **Removing a wallet asks for the wallet password.** The delete confirmation carries a secure
+  password field, not just a Yes/No: the typed value is checked against the vault copy and the
+  cloud row is deleted only on a match, so an unlocked window is not enough to erase a key. The
+  field is zeroized and cleared on cancel, on a rejected password and on success. (`src/app.rs`,
+  `src/view.rs`)
 - **Generated values avoid the digit `4`.** A generated app password is drawn without it, and
   `keys::create_wallet` keeps drawing keys until the derived address contains none (`4` reads as
   death in Chinese; roughly one address in thirteen qualifies). This is a preference about what

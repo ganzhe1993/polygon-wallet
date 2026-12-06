@@ -136,6 +136,7 @@
   "home.remove_action": "Eliminar cartera",
   "home.remove_confirm": "¿Eliminar {{name}} de tu base en la nube?",
   "home.remove_note": "Esto borra la cartera de tu base de datos de Cloudflare. Envía antes el saldo; sin una copia no se puede recuperar.",
+  "home.remove_password_hint": "Escribe la contraseña de la app que cifra la clave privada de esta cartera. No se borra nada hasta que coincida.",
   "home.section_backup": "Copia de seguridad",
   "home.section_danger": "Zona de peligro",
   "home.send": "Enviar",
