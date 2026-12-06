@@ -2022,15 +2022,6 @@ impl State {
         model::parse_amount(&self.send.amount.text, self.send.asset.decimals()).unwrap_or(0)
     }
 
-    /// The amount plus the fee, for a native transfer; ERC-20 totals stay in the token.
-    pub fn send_total_raw(&self) -> u128 {
-        if self.send.asset == Asset::Pol {
-            self.send_amount_raw().saturating_add(self.fee())
-        } else {
-            self.send_amount_raw()
-        }
-    }
-
     pub fn review_send(&mut self) {
         if self.send_problem().is_none() {
             self.send.stage = SendStage::Review;

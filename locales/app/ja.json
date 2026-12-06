@@ -231,7 +231,7 @@
   "send.title": "送金",
   "send.to": "送金先",
   "send.to_placeholder": "0x アドレス",
-  "send.total": "合計",
+  "send.send_amount": "送金額",
   "send.view": "エクスプローラーで見る",
   "setup.account_label": "アカウント ID",
   "setup.account_placeholder": "Cloudflare のアカウント ID",

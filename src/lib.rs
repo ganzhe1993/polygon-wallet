@@ -1407,10 +1407,11 @@ mod tests {
     }
 
     #[test]
-    fn the_review_shows_each_address_in_full() {
+    fn the_review_shows_the_recipient_in_full_and_names_the_sender() {
         let _locale = i18n::test_guard();
         let mut state = State::with_fixtures();
         scene_send_review(&mut state);
+        let name = state.wallet().unwrap().name.clone();
         let rt = rt(state);
         let elements = rt.elements();
         let texts: Vec<&str> = elements
@@ -1422,14 +1423,20 @@ mod tests {
             "the recipient is shown whole: {texts:?}"
         );
         assert!(
-            texts.iter().any(|text| *text == State::TEST_WALLET_ADDRESS),
-            "the payer is shown whole: {texts:?}"
+            texts.iter().any(|text| *text == name),
+            "the sender is the wallet's name, not its address: {texts:?}"
         );
         assert!(
             !texts
                 .iter()
                 .any(|text| *text == model::short_address(State::TEST_RECIPIENT)),
             "no shortened recipient on the review page"
+        );
+        assert!(
+            !texts
+                .iter()
+                .any(|text| *text == State::TEST_WALLET_ADDRESS),
+            "the app's own address is not repeated on the review page"
         );
     }
 

@@ -908,29 +908,23 @@ pub fn send(s: &State, t: &AppTheme) -> El {
             );
             items.push(
                 ui::card(t)
-                    .gap(12.0)
-                    // The review is the last chance to check where the funds go, so the whole
-                    // address is shown and wraps, never a shortened one.
+                    .gap(8.0)
+                    // The recipient is the one address the user has to check, and the review is
+                    // the last chance to do it: the whole address is shown and wraps, never a
+                    // shortened one.
+                    .child(text(t!("send.to")).font(ui::BODY).color(t.muted))
                     .child(ui::address_chip(t, &to, false, "send/to")),
             );
             items.push(
                 ui::card(t)
                     .gap(10.0)
-                    // The payer is the wallet itself; show it whole too, under its label,
-                    // because a 0x address does not fit beside a label on one 390 pt line.
-                    .child(
-                        col()
-                            .w_full()
-                            .gap(4.0)
-                            .child(text(t!("send.from")).font(ui::BODY).color(t.muted))
-                            .child(
-                                text(s.wallet().map(|w| w.address.clone()).unwrap_or_default())
-                                    .font(ui::MONO)
-                                    .color(t.text)
-                                    .w_full()
-                                    .wrap_anywhere(),
-                            ),
-                    )
+                    // The sender is this wallet, whose address the user already knows; its name
+                    // identifies it better than 42 hex characters repeated back.
+                    .child(text_row(
+                        t,
+                        t!("send.from"),
+                        s.wallet().map(|w| w.name.clone()).unwrap_or_default(),
+                    ))
                     .child(ui::divider(t))
                     .child(info_row(
                         t,
@@ -940,10 +934,14 @@ pub fn send(s: &State, t: &AppTheme) -> El {
                     .child(ui::divider(t))
                     .child(info_row(
                         t,
-                        t!("send.total"),
+                        t!("send.send_amount"),
                         format!(
                             "{} {}",
-                            model::format_amount(s.send_total_raw(), s.send.asset.decimals(), 6),
+                            model::format_amount(
+                                s.send_amount_raw(),
+                                s.send.asset.decimals(),
+                                6
+                            ),
                             s.send.asset.symbol()
                         ),
                     )),
@@ -1171,6 +1169,24 @@ fn info_row(t: &AppTheme, label: &'static str, value: String) -> El {
                 .truncate(),
         )
         .child(text(value).font(ui::MONO).color(t.text).truncate())
+}
+
+/// The same row as `info_row` for a value that is prose (a wallet name), not a figure. An
+/// address, hash or amount is monospace; a name keeps the body face so it reads like a name.
+fn text_row(t: &AppTheme, label: &'static str, value: String) -> El {
+    row()
+        .w_full()
+        .h(30.0)
+        .center_y()
+        .child(
+            text(label)
+                .font(ui::BODY)
+                .color(t.muted)
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
+        )
+        .child(text(value).font(ui::BODY).color(t.text).truncate())
 }
 
 fn asset_picker(s: &State, t: &AppTheme) -> El {
