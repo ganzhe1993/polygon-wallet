@@ -1,5 +1,6 @@
-//! The root view: one phone-shaped column, the current screen, and the layers that float above
-//! it (a toast, the rename dialog and the remove-wallet confirmation).
+//! The root view: one wallet column — the window on a phone, a fixed 390 points on a tablet and
+//! on desktop — the current screen, and the layers that float above it (a toast, the rename
+//! dialog and the remove-wallet confirmation).
 //!
 //! Pure: it reads `State` and the theme, and returns elements. Every handler it attaches only
 //! queues a method on `State`; nothing here touches keys, files or the network.
@@ -38,33 +39,61 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
     };
 
-    let phone = el().key("phone").w_full().fill(t.bg).child(screen);
+    // The wallet column. Its width is decided below: the window on a phone, a fixed 390 points
+    // on a tablet and in the desktop window. Its height always follows the window.
+    let phone = el().key("phone").fill(t.bg).child(screen);
 
-    // A desktop window gets our own titlebar band above the phone, and the phone below keeps
-    // its fixed 390 x 844 layout. The band's height also identifies the desktop shell before
-    // the native window exists: `fit_content_height` measures the view while `chrome_insets()`
-    // still reports zero, and the desktop window opens at band + phone (see `main`). Headless
-    // runs and platforms that keep their native frame open at the phone's own height.
-    let mut root = if has_titlebar(cx) {
-        // The band is a sibling of the phone, so a layer parented to the phone would leave it
+    // Floating layers are not children of the screen, so their
+    // `.absolute(0.0, 0.0).w_full().h_full()` covers whatever they must: the window and its
+    // titlebar on desktop, the wallet column on a phone or a tablet. A layer parented to the
+    // frame instead would size a tablet's dialog to the tablet, not to the wallet.
+    let mut layers: Vec<El> = Vec::new();
+    if let Some(message) = s.toast {
+        layers.push(toast_layer(&t, message));
+    }
+    if s.screen == Screen::Home && s.wallet_detail.renaming {
+        layers.push(ui::home::rename_dialog(s, &t));
+    }
+    if s.screen == Screen::Home && s.wallet_detail.removing {
+        layers.push(remove_sheet(s, &t));
+    }
+    if let Some(transfer) = s.tx_detail.as_ref() {
+        layers.push(ui::home::tx_detail(
+            &t,
+            transfer,
+            s.wallet().map_or(0, |wallet| wallet.created_at),
+            s.network,
+        ));
+    }
+
+    // A desktop window gets our own titlebar band above the wallet column, and the column below
+    // keeps its fixed 390 x 844 layout. The band's height also identifies the desktop shell
+    // before the native window exists: `fit_content_height` measures the view while
+    // `chrome_insets()` still reports zero, and the desktop window opens at band + phone (see
+    // `lib.rs`). Headless runs and platforms that keep their native frame open at the phone's
+    // own height.
+    if has_titlebar(cx) {
+        // The band is a sibling of the column, so a layer parented to the phone would leave it
         // undimmed and clickable while the dialog below is modal. Everything floating is
-        // attached to `root` instead (see below), which spans the band and the phone.
+        // attached to the root, which spans the band and the phone.
         col()
             .key("window")
             .w_full()
             .h(crate::model::PHONE_H + crate::theme::metrics::TITLEBAR_H)
+            .items_center()
             .fill(t.bg)
             .child(ui::titlebar(&t))
-            .child(phone.h(crate::model::PHONE_H))
+            .child(phone.w(crate::model::PHONE_W).h(crate::model::PHONE_H))
+            .children(layers)
     } else {
-        // No desktop band: on a phone the window is the screen. Keep content out of the status
-        // and navigation bars, and lift it above the soft keyboard so the bottom menu and a
-        // focused field stay reachable. A fixed height (not `h_full`) keeps
-        // `.fit_content_height()` measuring the phone rather than a fill with no content.
+        // No desktop band: the window is the screen. Keep content out of the status and
+        // navigation bars, and lift it above the soft keyboard so the bottom menu and a focused
+        // field stay reachable. A fixed height (not `h_full`) keeps `.fit_content_height()`
+        // measuring the phone rather than a fill with no content.
         let [top, right, bottom, left] = cx.safe_area();
         let bottom = bottom.max(cx.keyboard_inset());
         let height = (cx.window_size().1 - top - bottom).max(0.0);
-        col()
+        let frame = col()
             .key("frame")
             .w_full()
             .h_full()
@@ -72,30 +101,19 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .pt(top)
             .pr(right)
             .pb(bottom)
-            .pl(left)
-            .child(phone.h(height))
-    };
-
-    // Floating layers are siblings of the screen above, not children of the phone: their
-    // `.absolute(0.0, 0.0).w_full().h_full()` then covers the whole window, titlebar included.
-    if let Some(message) = s.toast {
-        root = root.child(toast_layer(&t, message));
+            .pl(left);
+        if is_tablet(cx) {
+            // A tablet keeps the wallet column at its phone width and centres it; only the
+            // height follows the slab. Stretching the column across 768 points would leave every
+            // label and every control far apart.
+            frame
+                .items_center()
+                .child(phone.w(crate::model::PHONE_W).h(height).children(layers))
+        } else {
+            // A phone, in either orientation: its column is the window.
+            frame.child(phone.w_full().h(height)).children(layers)
+        }
     }
-    if s.screen == Screen::Home && s.wallet_detail.renaming {
-        root = root.child(ui::home::rename_dialog(s, &t));
-    }
-    if s.screen == Screen::Home && s.wallet_detail.removing {
-        root = root.child(remove_sheet(s, &t));
-    }
-    if let Some(transfer) = s.tx_detail.as_ref() {
-        root = root.child(ui::home::tx_detail(
-            &t,
-            transfer,
-            s.wallet().map_or(0, |wallet| wallet.created_at),
-            s.network,
-        ));
-    }
-    root
 }
 
 /// Whether this window draws the desktop shell's titlebar band above the phone.
@@ -117,6 +135,17 @@ fn has_titlebar(cx: &Cx<State>) -> bool {
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 fn has_titlebar(_cx: &Cx<State>) -> bool {
     false
+}
+
+/// Whether this window is a tablet, decided by its shortest side (see
+/// [`model::TABLET_MIN_SIDE`](crate::model::TABLET_MIN_SIDE)).
+///
+/// A phone in landscape is about 932 x 430: its short side is still a phone's, so it keeps
+/// stretching. Every iPad and every Android tablet is at or above 600 points on that side in both
+/// orientations, and those get the fixed 390-point column.
+fn is_tablet(cx: &Cx<State>) -> bool {
+    let (w, h) = cx.window_size();
+    w.min(h) >= crate::model::TABLET_MIN_SIDE
 }
 
 /// The one confirmation that guards a destructive action. Nothing is deleted until it is

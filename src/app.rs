@@ -2004,7 +2004,7 @@ impl State {
 
     /// Applies the stored language and bar layout at launch. An empty or unknown language tag
     /// falls back to the system locale; the values are clamped so a hand-edited file cannot
-    /// break the fixed phone frame.
+    /// push the bottom menu off the wallet column.
     pub(crate) fn apply_prefs(&mut self, prefs: &crate::prefs::Prefs) {
         let locale =
             crate::i18n::index_of(&prefs.locale).unwrap_or_else(crate::i18n::detect_locale);

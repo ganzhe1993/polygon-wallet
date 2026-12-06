@@ -7,9 +7,13 @@
 use crate::i18n;
 
 pub const APP_VERSION: &str = "0.2.0";
-/// Logical viewport of the phone-shaped window.
+/// Logical viewport of the desktop window, and the width of the wallet column everywhere.
 pub const PHONE_W: f32 = 390.0;
 pub const PHONE_H: f32 = 844.0;
+
+/// Shortest window side that counts as a tablet: Android's `sw600dp` breakpoint, and below an
+/// iPad's shortest side (744). A phone turned sideways keeps this side short and stays a phone.
+pub const TABLET_MIN_SIDE: f32 = 600.0;
 
 // ---------------------------------------------------------------- networks
 

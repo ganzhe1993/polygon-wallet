@@ -1,16 +1,18 @@
 # Polygon Wallet — agent rules
 
 A cross-platform Rune app (Windows, Linux, macOS, iOS, Android): plain Rust views, GPU-rendered,
-checked headlessly. It draws a **single-signature Polygon PoS wallet** in a fixed 390 × 844 phone
-frame (centred, not resizable). Each wallet is one EOA. Every wallet row — its sealed key and its
-sealed profile — lives in a **Cloudflare D1 database this client reads and writes directly**, with
-no worker in between. The two secrets that make that possible, the wallet password and the
-Cloudflare API token, are stored in the operating system's key vault, which is also the app's
-encryption layer; the setup gate refuses to run without both. The raw key exists only in a
-zeroizing buffer for one operation. The backup is a standard Ethereum keystore JSON. This file is
-about **this** app; the framework it compiles against is the sibling Rune checkout `../rune`
-(`D:\web\rune` here; see **Finding Rune answers**), with `crates/rune/README.md` and `examples/`
-for the framework, and `crates/rune-kit/README.md` for components.
+checked headlessly. It draws a **single-signature Polygon PoS wallet** in a 390-point-wide
+column: a fixed 390 × 844 window on desktop (centred, not resizable), the whole screen on a phone,
+and a fixed-width, full-height column on a tablet. Each wallet is one EOA. Every wallet row — its
+sealed key and its sealed profile — lives in a **Cloudflare D1 database this client reads and
+writes directly**, with no worker in between. The two secrets that make that possible, the
+wallet password and the Cloudflare API token, are stored in the operating system's key vault,
+which is also the app's encryption layer; the setup gate refuses to run without both. The raw
+key exists only in a zeroizing buffer for one operation. The backup is a standard Ethereum
+keystore JSON. This file is about **this** app; the framework it compiles against is the sibling
+Rune checkout `../rune` (`D:\web\rune` here; see **Finding Rune answers**), with
+`crates/rune/README.md` and `examples/` for the framework, and `crates/rune-kit/README.md` for
+components.
 
 The screens, their keys and the state machine live in `src/ui/`, `src/view.rs` and
 `src/app.rs`; key storage is `src/keystore.rs` + `src/seal.rs`. A screen that disagrees with
@@ -79,6 +81,9 @@ examples are in the pinned checkout's `crates/rune/README.md` → **Agent toolin
 `features = ["tooling"]`. A headless run skips `on_ready` unless `--realtime`, so scene fixtures
 must not depend on it. `--scale 2` on 390 × 844 writes a 780 × 1688 PNG: crop it
 (`convert in.png -crop 780x120+0+1080 +repage out.png`) and **look** at the region you changed.
+`--size 768x1024` (with `--snap`/`--tree`) widens the headless viewport: on Linux that is the
+tablet layout; Windows/macOS still draw the desktop band, because `App::titlebar` supplies their
+chrome insets. On Linux, `--size 844x390` is a landscape phone.
 
 ## Shape
 
@@ -206,10 +211,12 @@ targets. Desktop is not the default assumption.
 - OS-specific code gets its own module with one abstraction per capability (storage, keystore,
   biometrics, camera, clipboard, file dialogs); never scatter `#[cfg(target_os)]` through the
   shared path for a future mobile feature.
-- The 390 × 844 phone frame is already a mobile viewport: on iOS/Android it becomes the screen,
-  safe-area insets included. Assume platform differences — DPI/scale, fonts, path separators and
-  case sensitivity, line endings, locale, clipboard, file dialogs and input (hover/right-click are
-  not mobile gestures).
+- The wallet column is 390 points wide on desktop and on a tablet (centred there) and stretches
+  to the window on a phone; only its height always follows the window, below the safe areas and
+  the keyboard. A tablet is a window whose shortest side is at least 600 points (`is_tablet` in
+  `src/view.rs`, Android's `sw600dp`), so a landscape phone keeps stretching. Assume platform
+  differences — DPI/scale, fonts, path separators and case sensitivity, line endings, locale,
+  clipboard, file dialogs and input (hover/right-click are not mobile gestures).
   Snapshots run at `--scale 2` for a reason; never hard-code a pixel ratio.
 - `#![deny(unsafe_code)]` keeps the app free of hand-written unsafe. Business logic stays in
   pure-Rust crates; a native crate (the platform key store, TLS, Windows Hello,
@@ -520,8 +527,9 @@ right.
 
 ## Layout
 
-- The window is fixed at 390 × 844 (`.centered()`, `resizable: false`). Every screen is designed
-  for that one size; adding breakpoints is out of scope, not a fallback.
+- The desktop window is fixed at 390 × 844 (`.centered()`, `resizable: false`). On mobile the
+  window is the screen: a phone's column is the window in both orientations, a tablet's is 390
+  points wide and centred. There is no third breakpoint: every screen is one fluid column.
 - The header height comes from `theme::metrics`; the bottom menu reads `State::layout`; don't
   restate `48.0`/`72.0` at a call site.
 - Rune is Taffy flex/grid with `flex-shrink: 0` and `border-box` defaults. Borders paint inside

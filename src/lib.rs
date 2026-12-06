@@ -1,12 +1,13 @@
 //! Polygon Wallet — the Rune interface.
 //!
-//! A phone-shaped window (390×844, fixed) holding the setup gate, the wallet list, the wallet
-//! home, the create wizard, the send flow, the key backup flow and app settings. A wallet is one
-//! single-signature EOA. Every wallet row (sealed key plus sealed profile) lives in a Cloudflare
-//! D1 database that this client reads and writes directly, with no worker in between; the two
-//! secrets that make it usable — the app-wide encryption password and the Cloudflare API token —
-//! live in the operating system's key vault, which is also the app's crypto layer. The backup
-//! file is still a standard Ethereum keystore JSON.
+//! A 390-point-wide wallet column holding the setup gate, the wallet list, the wallet home, the
+//! create wizard, the send flow, the key backup flow and app settings: a fixed 390 × 844 window
+//! on desktop, the screen on a phone, and a fixed-width, full-height column on a tablet. A
+//! wallet is one single-signature EOA. Every wallet row (sealed key plus sealed profile) lives in
+//! a Cloudflare D1 database that this client reads and writes directly, with no worker in
+//! between; the two secrets that make it usable — the app-wide encryption password and the
+//! Cloudflare API token — live in the operating system's key vault, which is also the app's
+//! crypto layer. The backup file is still a standard Ethereum keystore JSON.
 //!
 //! This build derives real secp256k1 keys, reads balances/nonce/fees from Polygon over JSON-RPC,
 //! signs EIP-1559 transfers and broadcasts them. `src/chain.rs` is the network/chain seam,
@@ -82,11 +83,13 @@ pub fn start() {
     };
     let app = App::new(spec)
         .centered()
-        // The phone is 390 x 844 and never resizes. The desktop window adds our own titlebar
-        // band above it (`ui::titlebar`), and `.fit_content_height()` keeps the window exactly as
-        // tall as that band plus the phone. `controls(false)` keeps the system from drawing its
-        // own buttons over the band: there is no maximize button here, and no native titlebar
-        // for a double click to maximize.
+        // This is the desktop window: the 390 x 844 phone plus our own titlebar band above it
+        // (`ui::titlebar`), and it never resizes. `.fit_content_height()` keeps the window
+        // exactly as tall as that band plus the phone. A phone's screen is the viewport instead
+        // and a tablet gets the fixed-width column with the window's height
+        // (`view::is_tablet`), so neither reaches this size. `controls(false)` keeps the system
+        // from drawing its own buttons over the band: there is no maximize button here, and no
+        // native titlebar for a double click to maximize.
         .fit_content_height()
         .titlebar(rune::Titlebar::new(theme::metrics::TITLEBAR_H).controls(false))
         .window_options(WindowOptions {
@@ -910,6 +913,83 @@ mod tests {
         assert!(
             rt.presented("window/maximize").is_none(),
             "a fixed phone has no maximize button"
+        );
+    }
+
+    /// A phone's column is the window in either orientation; a tablet gets the fixed 390-point
+    /// wallet column, centred, with only the height following the slab.
+    #[test]
+    fn a_phone_stretches_and_a_tablet_keeps_the_fixed_width_column() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+
+        // Landscape phone: its short side keeps it a phone, so the column stretches.
+        rt.set_viewport((844.0, 390.0), 2.0);
+        settle(&mut rt);
+        let phone = rt.presented("phone").expect("the wallet column").0;
+        assert_eq!(phone, [0.0, 0.0, 844.0, 390.0], "a phone fills the window");
+
+        // Portrait tablet: 390 points wide, centred, as tall as the window.
+        rt.set_viewport((768.0, 1024.0), 2.0);
+        settle(&mut rt);
+        let phone = rt.presented("phone").expect("the wallet column").0;
+        assert_eq!(
+            phone[2],
+            model::PHONE_W,
+            "a tablet fixes the width: {phone:?}"
+        );
+        assert_eq!(
+            phone[0],
+            (768.0 - model::PHONE_W) / 2.0,
+            "the column is centred: {phone:?}"
+        );
+        assert_eq!(phone[3], 1024.0, "the height follows the tablet: {phone:?}");
+
+        // Safe-area insets are taken out before the height and the centring, and the keyboard is
+        // a bottom inset like the navigation bar.
+        rt.set_safe_area([24.0, 24.0, 20.0, 24.0]);
+        rt.set_keyboard_inset(200.0);
+        settle(&mut rt);
+        let phone = rt.presented("phone").expect("the wallet column").0;
+        assert_eq!(
+            phone[1], 24.0,
+            "the column starts below the status bar: {phone:?}"
+        );
+        assert_eq!(
+            phone[3],
+            1024.0 - 24.0 - 200.0,
+            "the keyboard lifts the column: {phone:?}"
+        );
+        assert_eq!(
+            phone[0],
+            24.0 + (768.0 - 24.0 - 24.0 - model::PHONE_W) / 2.0,
+            "the column is centred inside the safe area: {phone:?}"
+        );
+    }
+
+    /// A tablet dialog dims the wallet column, not the empty margins beside it, and its panel
+    /// keeps the phone's 90%-width size instead of stretching to the slab.
+    #[test]
+    fn a_tablet_dialog_covers_the_column_not_the_slab() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_tx_detail(&mut rt.state);
+        rt.set_viewport((768.0, 1024.0), 2.0);
+        settle(&mut rt);
+
+        let column = rt.presented("phone").expect("the wallet column").0;
+        let scrim = rt.presented("tx-detail").expect("the detail scrim").0;
+        assert_eq!(scrim, column, "the scrim covers the wallet column");
+
+        let panel = rt.presented("tx-detail/panel").expect("the detail panel").0;
+        assert!(
+            (panel[2] - model::PHONE_W * 0.9).abs() < 0.5,
+            "panel width {}",
+            panel[2]
+        );
+        assert!(
+            (panel[0] - (column[0] + (column[2] - panel[2]) / 2.0)).abs() < 0.5,
+            "the panel is centred in the column: {panel:?}"
         );
     }
 
