@@ -396,7 +396,12 @@ fn balance_card(
                 .gap(8.0)
                 .items_end()
                 .child(
-                    text(model::format_amount(pol, 18, 4))
+                    text(model::format_amount(
+                        pol,
+                        Asset::Pol.decimals(),
+                        Asset::Pol.display_frac(),
+                    ))
+                        .key("home/pol")
                         .font(ui::DISPLAY)
                         .color(ink),
                 )
@@ -430,7 +435,16 @@ fn token_chip(
         .gap(6.0)
         .center_y()
         .child(
-            text(model::format_amount(raw, asset.decimals(), 2))
+            text(model::format_amount(
+                raw,
+                asset.decimals(),
+                asset.display_frac(),
+            ))
+                .key(match asset {
+                    Asset::Usdt => "home/usdt",
+                    Asset::Usdc => "home/usdc",
+                    Asset::Pol => "home/pol",
+                })
                 .font(TextStyle::new(14.0, 600.0))
                 .color(ink),
         )

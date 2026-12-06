@@ -75,6 +75,16 @@ impl Asset {
         }
     }
 
+    /// Fractional digits a balance line draws. The two tokens keep all six so a dust balance
+    /// (0.0001 USDC is 100 base units) is not rounded down to `0`; POL keeps four, which is the
+    /// precision the home card was designed around.
+    pub fn display_frac(self) -> usize {
+        match self {
+            Asset::Pol => 4,
+            Asset::Usdt | Asset::Usdc => self.decimals() as usize,
+        }
+    }
+
     pub fn index(self) -> usize {
         match self {
             Asset::Pol => 0,
@@ -563,6 +573,31 @@ mod tests {
         assert_eq!(format_amount_in(en, 1_500_000, 6, 2), "1.5");
         assert_eq!(format_amount_in(en, 1_234_567_000_000, 6, 2), "1,234,567");
         assert_eq!(format_amount_in(en, 12_340_000, 6, 6), "12.34");
+    }
+
+    #[test]
+    fn a_dust_token_balance_is_not_rounded_away() {
+        let en = NumberStyle::WESTERN;
+        // 0.0001 USDC is 100 base units; the balance lines must not draw it as `0`.
+        assert_eq!(
+            format_amount_in(en, 100, Asset::Usdc.decimals(), Asset::Usdc.display_frac()),
+            "0.0001"
+        );
+        // The smallest token unit stays visible too.
+        assert_eq!(
+            format_amount_in(en, 1, Asset::Usdc.decimals(), Asset::Usdc.display_frac()),
+            "0.000001"
+        );
+        // POL keeps the card's four decimals.
+        assert_eq!(
+            format_amount_in(
+                en,
+                123_456_789_000_000,
+                Asset::Pol.decimals(),
+                Asset::Pol.display_frac()
+            ),
+            "0.0001"
+        );
     }
 
     #[test]

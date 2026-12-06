@@ -110,14 +110,24 @@ fn wallet_card(t: &AppTheme, index: usize, wallet: &Wallet) -> El {
         .items_end()
         .gap(3.0)
         .child(
-            text(model::format_amount(wallet.balance(model::Asset::Pol), 18, 4) + " POL")
+            text(
+                model::format_amount(
+                    wallet.balance(model::Asset::Pol),
+                    model::Asset::Pol.decimals(),
+                    model::Asset::Pol.display_frac(),
+                ) + " POL",
+            )
                 .font(TextStyle::new(15.0, 600.0))
                 .color(t.text),
         )
         .child(
             text(format!(
                 "{} USDC",
-                model::format_amount(wallet.balance(model::Asset::Usdc), 6, 2)
+                model::format_amount(
+                    wallet.balance(model::Asset::Usdc),
+                    model::Asset::Usdc.decimals(),
+                    model::Asset::Usdc.display_frac(),
+                )
             ))
             .font(ui::CAPTION)
             .color(t.muted),

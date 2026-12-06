@@ -1006,6 +1006,23 @@ mod tests {
     }
 
     #[test]
+    fn a_dust_token_balance_is_shown_instead_of_zero() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_home(&mut rt.state);
+        // 100 base units is 0.0001 USDC: the amount the balance chip used to round down to "0".
+        rt.state.wallet_mut().unwrap().balances[Asset::Usdc.index()] = 100;
+        settle(&mut rt);
+        let shown = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("home/usdc"))
+            .and_then(|e| e.text.or(e.label))
+            .unwrap_or_default();
+        assert_eq!(shown, "0.0001");
+    }
+
+    #[test]
     fn the_send_page_has_a_back_button_instead_of_a_tab() {
         let _locale = i18n::test_guard();
         let mut rt = rt(State::with_fixtures());
