@@ -109,6 +109,10 @@ pub fn list(s: &State, t: &AppTheme) -> El {
     let sortable = SortableList::new("list/wallets")
         .label(t!("menu.wallet"))
         .gap(10.0)
+        // An eager sortable list has no scroll viewport unless asked; without one a long list
+        // simply runs past the phone and cannot be scrolled. This also gives drags the
+        // viewport they need for edge auto-scroll.
+        .scrollable(true)
         // Alt+arrows reorder from the keyboard, and AccessKit gets the Move up/Move down
         // actions; nothing else is taken from the row because reorder mode has no press action.
         .keyboard_mode(SortableKeyboardMode::AltArrowsOnly)

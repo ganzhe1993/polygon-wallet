@@ -730,6 +730,10 @@ a single rev only if it still matches that tree.
   calls `rune::__android::jni_on_load(vm, start)` itself. Android Keystore cannot hold
   secp256k1 keys, so the vault stores a Keystore-wrapped AES ciphertext, not a raw key.
   (`ANDROID.md`, `crates/rune/src/platform/android/host.rs`, `android-native-keyring-store`)
+- **An eager `SortableList` has no scroll viewport unless asked.** `ScrollConfig::Auto` enables
+  the built-in viewport only for virtual lists; an eager list without `.scrollable(true)` lays
+  its rows past its box and never scrolls. Asking for it also gives drags the viewport they need
+  for edge auto-scroll. (`crates/rune-kit/src/sortable/list.rs` → `resolve_scroll`)
 - **Rune draws SVG icons from a static `Icon`, and a body with no colours of its own is a mask.**
   `rune::Icon::svg(name, "<svg viewBox=…>…</svg>")` is `const`, so brand artwork can live in the
   source; `rune::icon(&ICON, size)` sizes it and `El::color(..)` tints the mask. A body that

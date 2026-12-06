@@ -1006,6 +1006,40 @@ mod tests {
     }
 
     #[test]
+    fn the_edit_mode_list_scrolls_with_the_wheel() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_list_many(&mut rt.state);
+        // Enough rows to overflow the phone's list viewport.
+        let template = rt.state.wallets[0].clone();
+        for index in 4..14 {
+            let mut wallet = template.clone();
+            wallet.address = format!("0x{index:040x}");
+            wallet.name = format!("Wallet {index}");
+            wallet.order = index as i64;
+            rt.state.wallets.push(wallet);
+        }
+        settle(&mut rt);
+        tap(&mut rt, "list/edit");
+        settle(&mut rt);
+
+        let probe = rt.state.wallets[6].address.clone();
+        let key = format!("wallet/{probe}");
+        let before = rt.presented(&key).expect("a row in view").0[1];
+        rt.wheel(model::PHONE_W / 2.0, 420.0, -240.0);
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        rt.settle_all();
+        rt.frame(0.0);
+        let after = rt.presented(&key).expect("the row stays in view").0[1];
+        assert!(
+            after < before - 40.0,
+            "the edit-mode list must scroll like the browsing list: {before} -> {after}"
+        );
+    }
+
+    #[test]
     fn the_reorder_controls_stay_hidden_until_the_edit_button() {
         let _locale = i18n::test_guard();
         let mut rt = rt(State::with_fixtures());
