@@ -114,7 +114,6 @@
   "guide.warn_remove_note": "지갑을 삭제하면 클라우드의 해당 행이 사라집니다. Cloudflare는 약 30일 복구 창을 두지만 앱에 복구 화면이 없으니 먼저 백업하세요.",
   "guide.warn_single_title": "단일 키, 단일 서명, 고객 지원 없음",
   "guide.warn_single_note": "다중 서명, 복구 문구, 지원팀 초기화가 없습니다. 비밀번호, 개인 키, QR을 달라는 사람은 모두 사기입니다.",
-  "guide.footer": "확신이 없으면 먼저 백업하고, 서명 전에 멈춰 확인하세요.",
   "history.empty_body": "이 지갑의 입금과 출금 내역이 여기에 표시됩니다.",
   "history.empty_title": "아직 거래가 없습니다",
   "history.end": "내역 끝",

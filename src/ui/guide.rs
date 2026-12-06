@@ -88,12 +88,6 @@ pub fn guide(s: &State, t: &AppTheme) -> El {
         .key("guide/rules"),
     );
 
-    items.push(ui::notice(
-        t,
-        icons::shield(15.0, t.muted),
-        t!("guide.footer"),
-    ));
-
     ui::screen(s, "guide", t, top, ui::body(items), None)
 }
 

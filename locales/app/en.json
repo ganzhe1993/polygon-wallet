@@ -114,7 +114,6 @@
   "guide.warn_remove_note": "Removing a wallet deletes its row from the cloud. Cloudflare keeps a recovery window of about 30 days, but this app has no restore screen, so back up first.",
   "guide.warn_single_title": "One key, one signature, no support",
   "guide.warn_single_note": "There is no multisig, recovery phrase or support reset. Anyone who asks for your password, private key or QR code is trying to steal from you.",
-  "guide.footer": "When in doubt, back up first and stop before signing.",
   "history.empty_body": "Transfers in and out of this wallet will appear here.",
   "history.empty_title": "No transactions yet",
   "history.end": "End of history",

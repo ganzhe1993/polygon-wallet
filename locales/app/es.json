@@ -114,7 +114,6 @@
   "guide.warn_remove_note": "Eliminar una cartera borra su fila en la nube. Cloudflare guarda una ventana de recuperación de unos 30 días, pero la app no tiene pantalla de restauración: haz una copia primero.",
   "guide.warn_single_title": "Una clave, una firma, sin soporte",
   "guide.warn_single_note": "No hay multifirma, frase de recuperación ni restablecimiento por soporte. Quien te pida la contraseña, la clave o el QR quiere robarte.",
-  "guide.footer": "Si dudas, haz primero una copia y detente antes de firmar.",
   "history.empty_body": "Aquí aparecerán las transferencias de entrada y salida de esta cartera.",
   "history.empty_title": "Aún no hay transacciones",
   "history.end": "Fin del historial",

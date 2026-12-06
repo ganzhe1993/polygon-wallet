@@ -114,7 +114,6 @@
   "guide.warn_remove_note": "Remover uma carteira apaga a linha na nuvem. A Cloudflare mantém uma janela de recuperação de cerca de 30 dias, mas o app não tem ecrã de restauro: faça backup primeiro.",
   "guide.warn_single_title": "Uma chave, uma assinatura, sem suporte",
   "guide.warn_single_note": "Não há multifirma, frase de recuperação nem reposição pelo suporte. Quem pedir a senha, a chave ou o QR está a tentar roubar.",
-  "guide.footer": "Em dúvida, faça backup primeiro e pare antes de assinar.",
   "history.empty_body": "As transferências de entrada e saída desta carteira aparecerão aqui.",
   "history.empty_title": "Ainda não há transações",
   "history.end": "Fim do histórico",

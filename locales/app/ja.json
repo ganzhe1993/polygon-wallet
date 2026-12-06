@@ -114,7 +114,6 @@
   "guide.warn_remove_note": "ウォレットを削除するとクラウドの行も消えます。Cloudflare には約 30 日の復元期間がありますが、アプリに復元画面はないので必ず先にバックアップしてください。",
   "guide.warn_single_title": "単一鍵・単一署名・サポート復元なし",
   "guide.warn_single_note": "マルチシグ、リカバリーフレーズ、サポートによる初期化はありません。パスワード、秘密鍵、QR を求める相手は詐欺です。",
-  "guide.footer": "迷ったらまずバックアップ。署名の前には一度立ち止まって確認を。",
   "history.empty_body": "このウォレットへの入出金がここに表示されます。",
   "history.empty_title": "取引はまだありません",
   "history.end": "履歴の最後です",

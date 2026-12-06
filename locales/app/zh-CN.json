@@ -114,7 +114,6 @@
   "guide.warn_remove_note": "删除钱包会移除云端的那一行。Cloudflare 约有 30 天恢复窗口，但应用没有恢复入口，删前务必先备份。",
   "guide.warn_single_title": "单私钥单签名，没有客服找回",
   "guide.warn_single_note": "没有多签、助记词或客服重置。任何人向你索要密码、私钥或二维码，都是在骗你。",
-  "guide.footer": "拿不准时，先备份；签名前先停下来核对。",
   "history.empty_body": "该钱包的转入和转出记录会显示在这里。",
   "history.empty_title": "暂无交易",
   "history.end": "已到交易记录末尾",

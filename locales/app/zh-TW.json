@@ -114,7 +114,6 @@
   "guide.warn_remove_note": "刪除錢包會移除雲端的那一行。Cloudflare 約有 30 天復原窗口，但應用程式沒有復原入口，刪前務必先備份。",
   "guide.warn_single_title": "單私鑰單簽名，沒有客服找回",
   "guide.warn_single_note": "沒有多簽、助記詞或客服重設。任何人向你索要密碼、私鑰或 QR code，都是在騙你。",
-  "guide.footer": "拿不準時，先備份；簽名前先停下來核對。",
   "history.empty_body": "此錢包的轉入與轉出紀錄會顯示在這裡。",
   "history.empty_title": "尚無交易",
   "history.end": "已到交易紀錄結尾",
