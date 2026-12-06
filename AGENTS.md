@@ -241,10 +241,15 @@ right.
   app; a user who needs that uses a dedicated multisig wallet instead.
 - **One wallet password, one sealed row per wallet.** The password derives an Argon2id key that
   seals a random master; the master seals every wallet's key and its profile. The two secrets —
-  password and API token — are stored as opaque records in `keystore::Vault` (the system vault, or
-  Android Keystore wrapping a sandbox record) and are **not** wrapped again by an app-level key:
-  that key would have to live on the same device, so it would add nothing while pretending to add
-  a layer. There is no file fallback: a target without a vault returns `VaultError::Unavailable`
+  password and API token — reach `keystore::Vault` (the system vault, or Android Keystore
+  wrapping a sandbox record) only after `crate::pepper` seals them under a fixed key built from
+  three constants and assembled at run time. That layer is **obfuscation, not a second factor**:
+  the key ships in every build, so code running as the user can recover it. It exists so a vault
+  record that leaks on its own (a keyring file copied off disk, a credential backup, a commodity
+  dumper) is ciphertext instead of a working password and token, and it stops nothing else. The
+  key must never change: every sealed record in every install is bound to it, and
+  `pepper::tests::the_assembled_key_never_changes` pins it. There is no file fallback: a target
+  without a vault returns `VaultError::Unavailable`
   and the setup gate stays shut. The password is asked once at setup and then read from the vault;
   the raw key exists only inside a `Zeroizing` buffer for one signature, QR or backup.
   `BackupForm.secret` is a `Zeroizing<String>` cleared by every route out of the screen.

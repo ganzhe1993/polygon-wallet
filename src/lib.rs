@@ -29,6 +29,7 @@ mod i18n;
 mod keys;
 mod keystore;
 mod model;
+mod pepper;
 mod prefs;
 mod remote;
 mod seal;

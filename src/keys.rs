@@ -6,14 +6,16 @@
 //! * the Cloudflare API token.
 //!
 //! The password derives the key that opens the master record in the cloud database
-//! ([`crate::seal`]); the master seals every wallet key. The vault is the device's own crypto
-//! layer (Credential Manager, Keychain, Secret Service, Android Keystore), so both secrets are
-//! encrypted at rest by the operating system and are never written to a file or a preference.
+//! ([`crate::seal`]); the master seals every wallet key. Before either secret reaches the vault,
+//! [`crate::pepper`] wraps it under a fixed in-binary key, so the vault holds ciphertext that a
+//! plain credential dump cannot use. The vault is still the device's own crypto layer
+//! (Credential Manager, Keychain, Secret Service, Android Keystore).
 //!
-//! The trade is deliberate and documented in `AGENTS.md`: because the password is stored, the
-//! device's vault is the only thing between an attacker and the keys on this machine. What is
-//! still protected is the copy in Cloudflare: it is sealed under the password and the server
-//! never sees the key that opens it.
+//! That inner layer is deliberately only obfuscation (see [`crate::pepper`]): it raises the cost
+//! of a leaked vault record but stops no one who can run code as this user. The trade is
+//! documented in `AGENTS.md`: because the password is stored, the device is the only thing
+//! between an attacker and the keys on this machine. What is still protected is the copy in
+//! Cloudflare: it is sealed under the password and the server never sees the key that opens it.
 //!
 //! Nothing here touches Rune.
 
@@ -24,6 +26,7 @@ use zeroize::Zeroizing;
 use crate::evm;
 use crate::keystore::{self, Vault, VaultError};
 use crate::model::Wallet;
+use crate::pepper;
 use crate::remote::{self, Remote, RemoteError};
 use crate::seal::{self, SealError};
 use crate::store;
@@ -85,7 +88,8 @@ pub fn save_password(vault: &dyn Vault, password: &str) -> Result<(), KeyError> 
     if password.is_empty() {
         return Err(KeyError::Key);
     }
-    vault.store(keystore::PASSWORD_ACCOUNT, password.as_bytes())?;
+    let record = pepper::seal(keystore::PASSWORD_ACCOUNT, password.as_bytes())?;
+    vault.store(keystore::PASSWORD_ACCOUNT, &record)?;
     Ok(())
 }
 
@@ -95,8 +99,9 @@ pub fn saved_token(vault: &dyn Vault) -> Result<Zeroizing<String>, KeyError> {
 }
 
 fn read_secret(vault: &dyn Vault, account: &str) -> Option<Zeroizing<String>> {
-    let bytes = vault.load(account).ok()?;
-    let text = std::str::from_utf8(&bytes).ok()?.to_string();
+    let record = vault.load(account).ok()?;
+    let plain = pepper::open(account, &record).ok()?;
+    let text = std::str::from_utf8(&plain).ok()?.to_string();
     Some(Zeroizing::new(text))
 }
 
@@ -104,7 +109,8 @@ fn read_secret(vault: &dyn Vault, account: &str) -> Option<Zeroizing<String>> {
 /// path asks, which the test build replaces with fixtures, hence the allow.
 #[allow(dead_code)]
 pub fn is_configured(vault: &dyn Vault) -> bool {
-    vault.load(keystore::PASSWORD_ACCOUNT).is_ok() && vault.load(keystore::TOKEN_ACCOUNT).is_ok()
+    read_secret(vault, keystore::PASSWORD_ACCOUNT).is_some()
+        && read_secret(vault, keystore::TOKEN_ACCOUNT).is_some()
 }
 
 // ------------------------------------------------------------------- the keys
@@ -169,7 +175,8 @@ pub fn establish(
     };
     let (client, database) = remote::discover(token.clone(), &account, database)?;
     bind(vault, &client, password)?;
-    vault.store(keystore::TOKEN_ACCOUNT, token.as_bytes())?;
+    let record = pepper::seal(keystore::TOKEN_ACCOUNT, token.as_bytes())?;
+    vault.store(keystore::TOKEN_ACCOUNT, &record)?;
     debug_assert_eq!(client.database(), database);
     Ok((Arc::new(client), account, database))
 }
@@ -370,5 +377,26 @@ mod tests {
         );
         save_password(&*vault, PASSWORD).unwrap();
         assert_eq!(master(&*vault, &*cloud).map(|_| ()), Err(KeyError::NoMaster));
+    }
+
+    #[test]
+    fn the_vault_holds_ciphertext_not_the_secret() {
+        let vault = keystore::memory();
+        save_password(&*vault, PASSWORD).unwrap();
+        let record = vault.load(keystore::PASSWORD_ACCOUNT).unwrap();
+        assert!(
+            !record.windows(PASSWORD.len()).any(|w| w == PASSWORD.as_bytes()),
+            "the vault record is not the plaintext password"
+        );
+        assert_eq!(*saved_password(&*vault).unwrap(), PASSWORD);
+
+        // The password's record cannot be read through the token slot.
+        vault.store(keystore::TOKEN_ACCOUNT, &record).unwrap();
+        assert!(saved_token(&*vault).is_err());
+        assert_eq!(
+            *saved_password(&*vault).unwrap(),
+            PASSWORD,
+            "and the password slot still opens"
+        );
     }
 }
