@@ -106,15 +106,19 @@ the `Tx` that `poll` receives. Keep it that way so the logic stays testable with
 
 ## Finding Rune answers
 
-The framework this code compiles against is the checkout Cargo downloaded for the pinned rev — not
-the website, a newer rev's notes, or memory. Resolve it once per shell:
+Rune is a Git dependency: Cargo keeps the bare clone under `~/.cargo/git/db/` and unpacks the
+pinned rev under `~/.cargo/git/checkouts/rune-*/<short-rev>/`. That checkout and the official
+Rune repository are the documentation for this pin — not memory or a newer rev's notes. Resolve
+it once per shell:
 
 ```sh
 REV=$(sed -n 's/.*rev = "\([0-9a-f]*\)".*/\1/p' Cargo.toml | head -1)
 R=$(ls -d ~/.cargo/git/checkouts/rune-*/${REV:0:7})
 ```
 
-Then go straight to the file that answers the question:
+The public Rune docs are useful for orientation, but they may describe a different rev; the
+checkout's README, source and tests are authoritative here. Go straight to the file that answers
+the question:
 
 | Question | Read |
 |---|---|
@@ -145,6 +149,24 @@ What makes a lookup fast:
 - **Never write into `~/.cargo/git/checkouts/`.** It is a Cargo cache: a rev bump deletes it. Put
   app-specific conclusions in this file's matching section and framework conclusions in
   **Learnings** with the file that proves them.
+
+## Framework fixes
+
+The checkout under `~/.cargo/git/checkouts/` is Cargo's cache: treat it as read-only and never
+edit it. Do not vendor a patched Rune into this repo or patch it through `[patch]`.
+
+When the framework itself is wrong — a bug, a missing API, or a documented behaviour that the
+code does not have — stop and ask the user before changing Rune. Show the evidence (file, test,
+failing case) and the proposed fix, and wait for approval.
+
+Develop an approved fix in a separate clone of `https://github.com/anomalyco/rune` (for example
+`../rune`), never in the cache. To test it against this app, point every `rune`, `rune-kit` and
+`[patch.crates-io]` entry at that checkout together and say so in the reply; this is a temporary
+local experiment, not the app's committed pin.
+
+If the fix works, open a pull request against the upstream Rune repository with the reproduction,
+a regression test and the rationale, and give the user the link. Do not leave this app on a fork
+or a local path: bump to the upstream rev (all entries together) after the fix lands.
 
 ## Platforms
 
@@ -491,9 +513,9 @@ Rune is newly released: docs lag, APIs shift. When something costs real research
 (a misdocumented API, surprising behaviour, a pattern that finally works), write the conclusion
 down **in the same session**. App-specific rules go in the section they belong to; framework facts
 that do not go here, one line naming the file that proves them. Never write into
-`~/.cargo/git/checkouts/` (a Cargo cache; a rev bump deletes it). If a skill / workflow doc for
-Rune exists, update it too. Checked against `5df9b6d` (2026-12-05); re-verify with **Finding Rune
-answers** after a bump.
+`~/.cargo/git/checkouts/` (a Cargo cache; a rev bump deletes it); a framework fix follows
+**Framework fixes** and goes upstream. If a skill / workflow doc for Rune exists, update it too.
+Checked against `5df9b6d` (2026-12-05); re-verify with **Finding Rune answers** after a bump.
 
 - **`poll` runs before input and again after every non-`live_only` handler** (alternating with any
   input it queues, up to four follow-up rounds), so a handler's write is in the same frame's view.
@@ -532,8 +554,11 @@ answers** after a bump.
 - `rune`, `rune-kit` and every `[patch.crates-io]` entry share one git URL and one `rev` in
   `Cargo.toml` — today `https://github.com/anomalyco/rune` at `5df9b6d`. Bump them together; never
   mix revisions, a local checkout and the git pin, or two forks of a patch crate.
-- `../rune` is not this app's pin. If a local checkout is used for development, switch every entry
-  at once; the framework docs this file names are the Cargo checkout for the pinned rev until then.
+- `../rune` is not this app's pin. If a local checkout is used to develop or test a framework fix,
+  switch every entry at once and treat it as temporary; the committed pin stays on the upstream
+  rev, and a local-path switch is never committed unless the user asks for it.
+- A framework fix lives in a separate clone and goes upstream; see **Framework fixes**. Never edit
+  the cached checkout and never carry a private Rune patch in this repo.
 - After a bump run `rune check` and confirm Cargo prints no "Patch ... was not used" warning, then
   re-run the gates and re-verify the **Finding Rune answers** table.
 - Never hand-edit `Cargo.lock`; never add private patches for Rune's forks.
@@ -614,7 +639,8 @@ stat -c '%y %n' src/*.rs src/ui/*.rs 2>/dev/null | sort -r | head
 
 ## Don't
 
-- Don't put app code in the Rune checkout, and don't patch Rune crates inside this repo.
+- Don't put app code in the Rune checkout, edit the cached checkout, or patch Rune crates inside
+  this repo. A framework fix follows **Framework fixes** and goes upstream.
 - Don't commit `target/`, snapshots, videos or logs unless a doc links to them.
 - Don't write into `~/.cargo/git/checkouts/` (a Cargo cache), and don't claim a capability the
   code has no path to.
