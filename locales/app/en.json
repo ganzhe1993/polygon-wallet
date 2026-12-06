@@ -223,7 +223,7 @@
   "send.pending": "Waiting for confirmation",
   "send.phase_auth": "System unlock",
   "send.phase_broadcast": "Broadcasting to Polygon",
-  "send.phase_sign": "Signing on this device",
+  "send.phase_sign": "Signing",
   "send.reverted": "Reverted on Polygon",
   "send.review": "Review",
   "send.scan": "Scan address QR",

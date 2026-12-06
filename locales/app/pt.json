@@ -223,7 +223,7 @@
   "send.pending": "A aguardar confirmação",
   "send.phase_auth": "Desbloqueio do sistema",
   "send.phase_broadcast": "A transmitir para a Polygon",
-  "send.phase_sign": "A assinar neste dispositivo",
+  "send.phase_sign": "A assinar",
   "send.reverted": "Revertida na Polygon",
   "send.review": "Rever",
   "send.scan": "Ler QR do endereço",

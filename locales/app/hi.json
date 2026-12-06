@@ -223,7 +223,7 @@
   "send.pending": "पुष्टि की प्रतीक्षा में",
   "send.phase_auth": "सिस्टम अनलॉक",
   "send.phase_broadcast": "Polygon पर ब्रॉडकास्ट हो रहा है",
-  "send.phase_sign": "इस डिवाइस पर हस्ताक्षर हो रहे हैं",
+  "send.phase_sign": "हस्ताक्षर हो रहे हैं",
   "send.reverted": "Polygon पर वापस लिया गया",
   "send.review": "जाँचें",
   "send.scan": "पते का QR स्कैन करें",

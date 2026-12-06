@@ -223,7 +223,7 @@
   "send.pending": "等待确认",
   "send.phase_auth": "系统解锁",
   "send.phase_broadcast": "正在广播到 Polygon",
-  "send.phase_sign": "正在本设备签名",
+  "send.phase_sign": "正在签名",
   "send.reverted": "已在 Polygon 上回滚",
   "send.review": "核对",
   "send.scan": "扫描地址二维码",
