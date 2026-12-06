@@ -278,6 +278,10 @@ right.
   shown once with a secret copy (`Tx::copy_secret`, never a plain copy) and confirmed by pasting
   it back. The user must acknowledge saving it outside the device. It is then read from the vault;
   the raw key exists only inside a `Zeroizing` buffer for one signature, QR or backup.
+  An interrupted setup is resumable: `keys::bind` writes the vault copy before the master record,
+  so a launch that dies in the middle leaves a password with no master, and `State::check_setup`
+  finishes at the token step with that same password (`resume_setup`) instead of generating a
+  replacement that could never open the master.
   `BackupForm.secret` is a `Zeroizing<String>` cleared by every route out of the screen.
   Forgetting the password is permanent: there is no reset, which is why setup requires the copy,
   the paste and the explicit acknowledgement before it will continue. The setup warning names the

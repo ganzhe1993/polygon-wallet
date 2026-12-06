@@ -137,6 +137,7 @@ if ($running.Count -gt 0 -and -not $DryRun) {
 $removed = 0
 $missing = 0
 $failed = 0
+$password_gone = $false
 
 foreach ($target in $targets) {
     if ($DryRun) {
@@ -152,6 +153,9 @@ foreach ($target in $targets) {
     if ($code -eq 0) {
         Write-Host "已删除  $target"
         $removed++
+        if ($target -eq "$($defaultAccounts[0]).$service") {
+            $password_gone = $true
+        }
     } elseif ($code -eq $notFound) {
         Write-Host "不存在  $target（跳过）"
         $missing++
@@ -178,4 +182,7 @@ if ($removed -eq 0 -and -not $All) {
     exit 0
 }
 Write-Host "下一次启动 Polygon Wallet 会进入设置页。"
+if ($password_gone) {
+    Write-Host "如果云端数据库里已经建过钱包，打开它们靠的就是刚删掉的这个密码：没有在别处留底，这些钱包就再也打不开了。"
+}
 exit 0

@@ -180,8 +180,11 @@ pub fn generate_password() -> Result<Zeroizing<String>, KeyError> {
 }
 
 /// Verifies the password against the database's master, creating the master when the database
-/// has never been set up. The password is saved only after it has been proved right, so a typo
-/// on a second device cannot lock the vault to a wrong password.
+/// has never been set up. An existing master is opened before anything is written, so a typo on a
+/// second device cannot lock the vault to a wrong password. A brand-new master is the exception:
+/// the vault copy goes in first, because a launch that dies between the two writes must leave a
+/// password with no master (the next launch finishes with that same password) and never a master
+/// whose password existed only on a screen.
 pub fn bind(vault: &dyn Vault, remote: &dyn Remote, password: &str) -> Result<(), KeyError> {
     if password.chars().count() < MIN_PASSWORD {
         return Err(KeyError::Key);
@@ -191,7 +194,9 @@ pub fn bind(vault: &dyn Vault, remote: &dyn Remote, password: &str) -> Result<()
         Err(KeyError::NoMaster) => {
             let master = Zeroizing::new(random_key()?);
             let record = seal::seal_master(&master, password)?;
+            save_password(vault, password)?;
             remote.put_master(&record)?;
+            return Ok(());
         }
         Err(error) => return Err(error),
     }
@@ -376,6 +381,64 @@ mod tests {
         assert!(saved_password(&*other).is_err(), "nothing was saved");
         bind(&*other, &*cloud, PASSWORD).unwrap();
         assert_eq!(*saved_password(&*other).unwrap(), PASSWORD);
+    }
+
+    /// A cloud that refuses the master write, to see what `bind` left behind.
+    struct RefuseMaster<'a>(&'a dyn Remote);
+
+    impl Remote for RefuseMaster<'_> {
+        fn ensure(&self) -> Result<(), RemoteError> {
+            self.0.ensure()
+        }
+
+        fn master(&self) -> Result<Option<Vec<u8>>, RemoteError> {
+            self.0.master()
+        }
+
+        fn put_master(&self, _record: &[u8]) -> Result<(), RemoteError> {
+            Err(RemoteError::Network)
+        }
+
+        fn wallets(&self) -> Result<Vec<crate::remote::Row>, RemoteError> {
+            self.0.wallets()
+        }
+
+        fn put_wallet(
+            &self,
+            address: &str,
+            key: Option<&[u8]>,
+            profile: &[u8],
+        ) -> Result<(), RemoteError> {
+            self.0.put_wallet(address, key, profile)
+        }
+
+        fn delete_wallet(&self, address: &str) -> Result<(), RemoteError> {
+            self.0.delete_wallet(address)
+        }
+    }
+
+    #[test]
+    fn a_master_write_that_fails_leaves_the_password_in_the_vault() {
+        // A launch can die between the two writes in `bind`. The vault copy goes in first, so the
+        // leftover state is a password with no master: the next launch finishes with that same
+        // password. The other order would leave a master whose password existed only on a screen.
+        let vault = keystore::memory();
+        let cloud = crate::remote::memory();
+        let refusing = RefuseMaster(&*cloud);
+        assert_eq!(
+            bind(&*vault, &refusing, PASSWORD),
+            Err(KeyError::Cloud(RemoteError::Network))
+        );
+        assert_eq!(
+            *saved_password(&*vault).unwrap(),
+            PASSWORD,
+            "the vault copy is written before the master"
+        );
+        assert!(cloud.master().unwrap().is_none());
+
+        bind(&*vault, &*cloud, PASSWORD).unwrap();
+        assert!(cloud.master().unwrap().is_some());
+        assert_eq!(*saved_password(&*vault).unwrap(), PASSWORD);
     }
 
     #[test]

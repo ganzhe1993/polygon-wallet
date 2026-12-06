@@ -157,6 +157,15 @@ pub fn setup(s: &State, t: &AppTheme) -> El {
                 ));
             }
             items.push(cloud);
+            // The password step is behind a resume, so this screen must say why it starts at the
+            // token: the stored password is already good, and nothing was lost.
+            if s.setup.resumed {
+                items.push(ui::notice(
+                    t,
+                    icons::shield(15.0, t.muted),
+                    t!("setup.resume_note"),
+                ));
+            }
             items.push(ui::notice(
                 t,
                 icons::shield(15.0, t.muted),

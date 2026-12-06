@@ -232,6 +232,7 @@
   "setup.mode_new": "新規作成",
   "setup.password_body": "秘密鍵は Cloudflare のデータベースに保存される前に、このパスワードで暗号化されます。パスワードはこの端末のシステム保管庫に置かれるので、設定は一度だけです。",
   "setup.password_title": "ウォレットのパスワード",
+  "setup.resume_note": "前回の設定が途中で終わっています。ウォレットのパスワードはこの端末のシステム保管庫に保存済みなので、失われたものはありません。API トークンを貼り付ければ続行できます。",
   "setup.saved_ack": "このパスワードをこの端末の外に保存しました",
   "setup.title": "Polygon Wallet の初期設定",
   "setup.token_label": "API トークン",

@@ -232,6 +232,7 @@
   "setup.mode_new": "Create new",
   "setup.password_body": "Every wallet key is encrypted with this password before it is stored in your Cloudflare database. The password stays in this device's system vault, so you set it once.",
   "setup.password_title": "Your wallet password",
+  "setup.resume_note": "Setup was interrupted. Your wallet password is already in this device's system vault, so nothing was lost: paste the API token to finish.",
   "setup.saved_ack": "I have saved this password outside this device",
   "setup.title": "Set up Polygon Wallet",
   "setup.token_label": "API token",

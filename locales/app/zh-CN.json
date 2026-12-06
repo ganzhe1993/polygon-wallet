@@ -232,6 +232,7 @@
   "setup.mode_new": "新建",
   "setup.password_body": "每个钱包私钥在写入 Cloudflare 数据库之前都会用这个密码加密。密码保存在本机系统保险柜里，所以只需设置一次。",
   "setup.password_title": "你的钱包密码",
+  "setup.resume_note": "上次设置没有完成。钱包密码已经保存在这台设备的系统保险柜里，什么都没有丢：粘贴 API Token 就能接上。",
   "setup.saved_ack": "我已经把这个密码保存到了本设备之外",
   "setup.title": "设置 Polygon 钱包",
   "setup.token_label": "API Token",

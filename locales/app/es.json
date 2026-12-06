@@ -232,6 +232,7 @@
   "setup.mode_new": "Crear nueva",
   "setup.password_body": "Cada clave se cifra con esta contraseña antes de guardarse en tu base de datos de Cloudflare. La contraseña queda en el almacén del sistema de este dispositivo, así que se define una sola vez.",
   "setup.password_title": "Tu contraseña de cartera",
+  "setup.resume_note": "La configuración anterior se interrumpió. La contraseña de la cartera ya está en el almacén del sistema de este dispositivo, así que no se perdió nada: pega el token de API para terminar.",
   "setup.saved_ack": "He guardado esta contraseña fuera de este dispositivo",
   "setup.title": "Configurar Polygon Wallet",
   "setup.token_label": "Token de API",

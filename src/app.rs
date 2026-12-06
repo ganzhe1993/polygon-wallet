@@ -267,6 +267,9 @@ pub struct SetupForm {
     /// 默认只显示 token；只有 token 无法自报账户（Cloudflare 不列出账户）时，
     /// 才把账户 ID 输入框展开作为兜底。
     pub show_account: bool,
+    /// 上一次设置停在了 token 这一步：密码已经在保险柜里，只用 token 就能接上。
+    /// 重连也走 token 一步，但那是换 token，不是续上一次设置，所以单独标出来。
+    pub resumed: bool,
     pub error: Option<&'static str>,
     pub working: bool,
 }
@@ -283,6 +286,7 @@ impl Default for SetupForm {
             token: TextEdit::new(""),
             account: TextEdit::new(""),
             show_account: false,
+            resumed: false,
             error: None,
             working: false,
         }
@@ -1308,15 +1312,23 @@ impl State {
     fn check_setup(&mut self) {
         self.ready = false;
         self.screen = Screen::Setup;
-        if self.cf_account.is_empty() || self.cf_database.is_empty() {
-            self.ensure_generated_password();
-            return;
-        }
         let Some(vault) = self.vault.clone() else {
             self.ensure_generated_password();
             return;
         };
-        if !keys::is_configured(&*vault) {
+        let configured = keys::is_configured(&*vault);
+        let ids_known = !self.cf_account.is_empty() && !self.cf_database.is_empty();
+        // A launch can follow a setup that stopped halfway: the password reached the vault but
+        // the token or the saved ids did not. Finish that token step with the stored password.
+        // A freshly generated one would seal a master this device can never open again, and the
+        // value the user was told to write down would be the wrong one.
+        if let Some(password) = keys::saved_password(&*vault).ok()
+            && (!configured || !ids_known)
+        {
+            self.resume_setup(password);
+            return;
+        }
+        if !configured || !ids_known {
             self.ensure_generated_password();
             return;
         }
@@ -1328,6 +1340,19 @@ impl State {
             // still drawn, so it needs a value like any other unconfigured launch.
             self.ensure_generated_password();
         }
+    }
+
+    /// Reopens the token step of a setup that stopped after the password reached the vault. The
+    /// stored password is handed to the worker and never drawn; the user only pastes the token
+    /// again, which is the one thing that was missing.
+    fn resume_setup(&mut self, password: Zeroizing<String>) {
+        self.setup = SetupForm::default();
+        self.setup.mode = SetupPassword::Saved;
+        self.setup.step = SetupStep::Cloud;
+        self.setup.password = password;
+        self.setup.resumed = true;
+        self.setup.account = TextEdit::new(self.cf_account.clone());
+        self.setup.show_account = !self.cf_account.is_empty();
     }
 
     /// Prepares the generated password the setup gate draws. It runs only when the gate is really

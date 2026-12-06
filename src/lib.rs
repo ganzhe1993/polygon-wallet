@@ -116,6 +116,7 @@ const SCENES: &[(&str, fn(&mut State))] = &[
     ("setup-existing", scene_setup_existing),
     ("setup-cloud", scene_setup_cloud),
     ("setup-cloud-account", scene_setup_cloud_account),
+    ("setup-resume", scene_setup_resume),
     ("create-name", scene_create_name),
     ("create-name-working", scene_create_name_working),
     ("home", scene_home),
@@ -249,6 +250,15 @@ fn scene_setup_cloud(s: &mut State) {
     s.setup.saved = true;
     s.setup.confirm = TextEdit::new(SCENE_GENERATED_PASSWORD);
     s.setup.token = TextEdit::new("cf-token-placeholder");
+}
+
+/// A setup that stopped after the password reached the vault: only the token is left, and the
+/// password step is not drawn at all.
+fn scene_setup_resume(s: &mut State) {
+    scene_setup_cloud(s);
+    s.setup.mode = crate::app::SetupPassword::Saved;
+    s.setup.resumed = true;
+    s.setup.token = TextEdit::new("");
 }
 
 /// The fallback: the token could not name an account, so the id field is open.
@@ -1916,6 +1926,74 @@ mod tests {
             rt.presented("setup/back").is_none(),
             "a reconnect has no password step to go back to"
         );
+    }
+
+    #[test]
+    fn a_setup_that_stopped_after_the_password_resumes_at_the_token_step() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        // What a killed setup leaves behind: the password reached the vault, the token did not.
+        let vault = crate::keystore::memory();
+        crate::keys::save_password(&*vault, TEST_APP_PASSWORD).unwrap();
+        state.vault = Some(vault);
+        state.remote = None;
+        state.ready = false;
+        state.cf_account = String::new();
+        state.cf_database = String::new();
+
+        state.continue_to_setup();
+
+        assert_eq!(state.screen, Screen::Setup);
+        assert_eq!(state.setup.mode, crate::app::SetupPassword::Saved);
+        assert_eq!(state.setup.step, SetupStep::Cloud);
+        assert!(state.setup.resumed, "the screen says why it starts at the token");
+        assert_eq!(
+            state.setup.password.as_str(),
+            TEST_APP_PASSWORD,
+            "the stored password is reused, never replaced by a freshly generated one"
+        );
+
+        let mut rt = rt(state);
+        settle(&mut rt);
+        assert!(
+            rt.presented("setup/token").is_some(),
+            "the token is the only thing missing"
+        );
+        assert!(
+            rt.presented("setup/password-confirm").is_none(),
+            "the password ritual is not repeated"
+        );
+        assert!(
+            rt.presented("setup/back").is_none(),
+            "there is no password step behind a resume"
+        );
+    }
+
+    #[test]
+    fn a_launch_that_lost_the_database_ids_keeps_the_password_it_has() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        let vault = crate::keystore::memory();
+        crate::keys::save_password(&*vault, TEST_APP_PASSWORD).unwrap();
+        let token = crate::pepper::seal(crate::keystore::TOKEN_ACCOUNT, b"cf-token").unwrap();
+        crate::keystore::Vault::store(&*vault, crate::keystore::TOKEN_ACCOUNT, &token).unwrap();
+        state.vault = Some(vault);
+        state.remote = None;
+        state.ready = false;
+        // Preferences are gone, so neither id is known; the vault still holds both secrets.
+        state.cf_account = String::new();
+        state.cf_database = String::new();
+
+        state.continue_to_setup();
+
+        assert_eq!(state.screen, Screen::Setup);
+        assert_eq!(
+            state.setup.mode,
+            crate::app::SetupPassword::Saved,
+            "a known password is never replaced just because the ids were lost"
+        );
+        assert_eq!(state.setup.password.as_str(), TEST_APP_PASSWORD);
+        assert_eq!(state.setup.step, SetupStep::Cloud);
     }
 
     #[test]
