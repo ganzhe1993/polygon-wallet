@@ -223,6 +223,9 @@ pub struct SetupForm {
     pub saved: bool,
     pub token: TextEdit,
     pub account: TextEdit,
+    /// 默认只显示 token；只有 token 无法自报账户（Cloudflare 不列出账户）时，
+    /// 才把账户 ID 输入框展开作为兜底。
+    pub show_account: bool,
     pub error: Option<&'static str>,
     pub working: bool,
 }
@@ -236,6 +239,7 @@ impl Default for SetupForm {
             saved: false,
             token: TextEdit::new(""),
             account: TextEdit::new(""),
+            show_account: false,
             error: None,
             working: false,
         }
@@ -1234,8 +1238,13 @@ impl State {
         }
         let token = self.setup.token.text.trim().to_string();
         let account = self.setup.account.text.trim().to_string();
-        if token.is_empty() || account.is_empty() {
+        if token.is_empty() {
             self.setup.error = Some("setup.err_credentials");
+            return;
+        }
+        // The account field is open but empty: do not send a request that must fail.
+        if self.setup.show_account && account.is_empty() {
+            self.setup.error = Some("cloud.err_account");
             return;
         }
         let Some(vault) = self.vault.clone() else {
@@ -1253,7 +1262,7 @@ impl State {
         std::thread::spawn(move || {
             let hint = (!database.is_empty()).then_some(database.as_str());
             let event = match keys::establish(&*vault, token, &account, hint, &password) {
-                Ok((_, database)) => SetupEvent::Done { account, database },
+                Ok((_, account, database)) => SetupEvent::Done { account, database },
                 Err(error) => SetupEvent::Failed(cloud_failure(error)),
             };
             let _ = sender.send(event);
@@ -1275,6 +1284,10 @@ impl State {
                 self.load_wallets();
             }
             SetupEvent::Failed(key) => {
+                if key == "cloud.err_account" {
+                    // This token cannot name its account: open the id field as the fallback.
+                    self.setup.show_account = true;
+                }
                 if key == "cloud.err_wrong_password" {
                     // The database already has a master from another device: the password must
                     // be the one used there, so send the user back to type it again.
@@ -1320,7 +1333,10 @@ impl State {
             self.setup.confirm = TextEdit::new(password.to_string());
             self.setup.saved = true;
             self.setup.step = SetupStep::Cloud;
+            // A reconnect shows the known account id: the replacement token may belong to
+            // another Cloudflare account, and this is the only place to change it.
             self.setup.account = TextEdit::new(self.cf_account.clone());
+            self.setup.show_account = true;
             self.screen = Screen::Setup;
             return;
         }
@@ -2409,6 +2425,7 @@ mod tests {
             "toast.remove_failed",
             "toast.save_failed",
             "toast.cloud_failed",
+            "cloud.err_account",
             "cloud.err_auth",
             "cloud.err_missing",
             "cloud.err_network",
@@ -2422,6 +2439,24 @@ mod tests {
         ] {
             assert_ne!(crate::i18n::t(key), key, "`{key}` is not in en.json");
         }
+    }
+
+    #[test]
+    fn a_token_that_cannot_name_an_account_opens_the_fallback_field() {
+        let mut state = unlocked_state();
+        state.setup.step = SetupStep::Cloud;
+        assert!(
+            !state.setup.show_account,
+            "the first attempt asks for the token only"
+        );
+
+        state.apply_setup_event(SetupEvent::Failed("cloud.err_account"));
+        assert!(
+            state.setup.show_account,
+            "the account id field is the fallback, not a guess"
+        );
+        assert_eq!(state.setup.error, Some("cloud.err_account"));
+        assert_eq!(state.setup.step, SetupStep::Cloud, "still on the cloud step");
     }
 
     /// Both test doubles, with the app password bound to a fresh master, so an operation that

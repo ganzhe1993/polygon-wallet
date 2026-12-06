@@ -108,6 +108,7 @@ const SCENES: &[(&str, fn(&mut State))] = &[
     ("list-empty", scene_list_empty),
     ("setup-password", scene_setup_password),
     ("setup-cloud", scene_setup_cloud),
+    ("setup-cloud-account", scene_setup_cloud_account),
     ("create-name", scene_create_name),
     ("create-vault", scene_create_vault),
     ("create-progress", scene_create_progress),
@@ -193,7 +194,14 @@ fn scene_setup_cloud(s: &mut State) {
     s.setup.saved = true;
     s.setup.confirm = TextEdit::new("correct horse battery");
     s.setup.token = TextEdit::new("cf-token-placeholder");
+}
+
+/// The fallback: the token could not name an account, so the id field is open.
+fn scene_setup_cloud_account(s: &mut State) {
+    scene_setup_cloud(s);
+    s.setup.show_account = true;
     s.setup.account = TextEdit::new("023e105f4ecef8ad9ca31a8372d0c353");
+    s.setup.error = Some("cloud.err_account");
 }
 
 fn scene_create_vault(s: &mut State) {
@@ -1777,6 +1785,14 @@ mod tests {
         assert_eq!(rt.state.screen, Screen::Setup);
         assert_eq!(rt.state.setup.step, SetupStep::Cloud);
         assert!(rt.presented("setup/token").is_some(), "a token can be entered");
+        assert!(
+            rt.presented("setup/account").is_some(),
+            "a reconnect shows the stored account id, so a token from another account can be used"
+        );
+        assert_eq!(
+            rt.state.setup.account.text, rt.state.cf_account,
+            "the account id is carried over, not retyped"
+        );
         assert_eq!(
             rt.state.setup.password.text, TEST_APP_PASSWORD,
             "the vault password carries over, so the gate does not ask for it again"
@@ -1801,6 +1817,28 @@ mod tests {
         assert!(
             rt.presented("menu").is_none(),
             "the tabs would only lead back to the gate"
+        );
+    }
+
+    #[test]
+    fn the_account_field_only_appears_when_the_token_cannot_name_one() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        state.ready = false;
+        state.setup.step = SetupStep::Cloud;
+        let mut rt = rt(state);
+        settle(&mut rt);
+        assert!(rt.presented("setup/token").is_some(), "the token is always asked");
+        assert!(
+            rt.presented("setup/account").is_none(),
+            "the account id is not a second thing to type by default"
+        );
+
+        rt.state.setup.show_account = true;
+        settle(&mut rt);
+        assert!(
+            rt.presented("setup/account").is_some(),
+            "the fallback field is drawn when discovery failed"
         );
     }
 

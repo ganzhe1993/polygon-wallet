@@ -42,6 +42,9 @@ pub enum RemoteError {
     Network,
     /// Cloudflare answered with an error, or a stored record is not hex.
     Api,
+    /// The token cannot name a single account, so every D1 route (which carries the account
+    /// id) stays out of reach until the user supplies it.
+    Account,
 }
 
 impl From<RemoteError> for &'static str {
@@ -51,6 +54,7 @@ impl From<RemoteError> for &'static str {
             RemoteError::NotFound => "cloud.err_missing",
             RemoteError::Network => "cloud.err_network",
             RemoteError::Api => "cloud.err_data",
+            RemoteError::Account => "cloud.err_account",
         }
     }
 }
@@ -279,6 +283,42 @@ impl D1 {
             .map(str::to_string)
             .ok_or(RemoteError::Api)
     }
+
+    /// The ids of every account this token can see. Cloudflare lists only the accounts a
+    /// token's policies cover, and an empty answer means "this token may not look", not "no
+    /// account": a token scoped to D1 alone may get nothing back.
+    fn account_ids(&self) -> Result<Vec<String>, RemoteError> {
+        let mut ids = Vec::new();
+        for page in 1..=20u64 {
+            let value = self.request(
+                "GET",
+                &format!("/accounts?page={page}&per_page=50"),
+                None,
+            )?;
+            if value.get("success").and_then(Value::as_bool) != Some(true) {
+                return Err(RemoteError::Api);
+            }
+            let rows = value
+                .get("result")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            for row in &rows {
+                if let Some(id) = row.get("id").and_then(Value::as_str) {
+                    ids.push(id.trim().to_ascii_lowercase());
+                }
+            }
+            let pages = value
+                .get("result_info")
+                .and_then(|info| info.get("total_pages"))
+                .and_then(Value::as_u64)
+                .unwrap_or(1);
+            if rows.is_empty() || page >= pages {
+                break;
+            }
+        }
+        Ok(ids)
+    }
 }
 
 impl Remote for D1 {
@@ -450,6 +490,33 @@ pub fn discover(
     Ok((client, database))
 }
 
+/// The one account a token is scoped to, when Cloudflare will name it.
+///
+/// Every D1 route carries the account id (`/accounts/{account}/d1/...`), so the first
+/// connection needs it once even though the token is the only secret. Asking Cloudflare to list
+/// the token's accounts saves that step for most setups, but a token scoped to D1 alone may not
+/// be allowed to list anything; `RemoteError::Account` then sends the setup screen to its
+/// account field instead of guessing. It never guesses: picking one of several accounts would
+/// create or use the wallet database of the wrong one.
+pub fn account_for(token: &Zeroizing<String>) -> Result<String, RemoteError> {
+    let probe = D1::new(token.clone(), "", "");
+    match one_account(probe.account_ids()?) {
+        Some(account) => Ok(account),
+        None => Err(RemoteError::Account),
+    }
+}
+
+/// Exactly one distinct account, or nothing. A token can be scoped to several.
+fn one_account(mut ids: Vec<String>) -> Option<String> {
+    ids.sort();
+    ids.dedup();
+    if ids.len() == 1 {
+        ids.pop()
+    } else {
+        None
+    }
+}
+
 // ------------------------------------------------------------------- tests
 
 /// An in-process store for tests. It is never compiled into the application binary.
@@ -584,6 +651,18 @@ mod tests {
     }
 
     #[test]
+    fn an_account_is_only_used_when_the_token_names_exactly_one() {
+        assert_eq!(one_account(vec!["a".into()]), Some("a".into()));
+        assert_eq!(one_account(vec!["a".into(), "a".into()]), Some("a".into()));
+        assert_eq!(one_account(Vec::new()), None, "an empty list means no permission");
+        assert_eq!(
+            one_account(vec!["a".into(), "b".into()]),
+            None,
+            "never guess between accounts"
+        );
+    }
+
+    #[test]
     fn errors_map_to_screen_keys() {
         assert_eq!(&*<&'static str>::from(RemoteError::Auth), "cloud.err_auth");
         assert_eq!(
@@ -593,6 +672,10 @@ mod tests {
         assert_eq!(
             &*<&'static str>::from(RemoteError::Network),
             "cloud.err_network"
+        );
+        assert_eq!(
+            &*<&'static str>::from(RemoteError::Account),
+            "cloud.err_account"
         );
     }
 }

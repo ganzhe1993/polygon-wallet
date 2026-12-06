@@ -270,6 +270,10 @@ right.
     app", never "gone from Cloudflare". The copy must not claim the cloud keeps no copy.
   - There is no local wallet list, relay or hidden server to fall back to: a launch without the
     cloud shows the error banner and a Retry.
+  - Every D1 route carries the account id, so the first connection needs one. `remote::account_for`
+    asks Cloudflare for the token's accounts and accepts the answer only when it is exactly one;
+    a token that may not list accounts (`RemoteError::Account`) opens the setup screen's account
+    field instead. Never guess between accounts and never drop the id from a request path.
   The backup file is still written to local disk and the user decides where it goes; there is
   still no in-app restore page (importing the keystore is future work) and no key escrow.
 - **One signing path, one broadcast.** compose → review → vault-opened signature → broadcast →
@@ -543,6 +547,9 @@ Checked against `5df9b6d` (2026-12-05); re-verify with **Finding Rune answers** 
   `POST /accounts/{account}/d1/database/{db}/query` with `{"sql": "...", "params": [...]}`;
   `params` are JSON scalars, so a sealed record travels as hex. `meta.changes` is how a guarded
   upsert reports that it lost. (`src/remote.rs`)
+- **`GET /accounts` lists only the accounts a token's policies cover, and a token scoped to D1
+  alone may get an empty list.** That is why the account id is discovered when possible and asked
+  for once otherwise. (`src/remote.rs`)
 - **A Cloudflare API token with D1 Edit is account-level database admin.** Scope it to the one
   database and nothing else; anyone holding it can read, rewrite or delete every row. That is the
   accepted trade of the no-worker design, and it is why the token never leaves the vault.

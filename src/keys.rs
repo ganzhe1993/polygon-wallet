@@ -151,22 +151,27 @@ pub fn bind(vault: &dyn Vault, remote: &dyn Remote, password: &str) -> Result<()
 }
 
 /// Connects to Cloudflare, finds or creates the database, proves the password and stores both
-/// secrets in the system vault. This is the whole setup worker.
+/// secrets in the system vault. This is the whole setup worker. An empty `account` is resolved
+/// from the token when Cloudflare will name the token's one account.
 pub fn establish(
     vault: &dyn Vault,
     token: Zeroizing<String>,
     account: &str,
     database: Option<&str>,
     password: &str,
-) -> Result<(Arc<dyn Remote>, String), KeyError> {
-    if account.trim().is_empty() || token.trim().is_empty() {
+) -> Result<(Arc<dyn Remote>, String, String), KeyError> {
+    if token.trim().is_empty() {
         return Err(KeyError::Key);
     }
-    let (client, database) = remote::discover(token.clone(), account, database)?;
+    let account = match account.trim() {
+        "" => remote::account_for(&token)?,
+        given => given.to_string(),
+    };
+    let (client, database) = remote::discover(token.clone(), &account, database)?;
     bind(vault, &client, password)?;
     vault.store(keystore::TOKEN_ACCOUNT, token.as_bytes())?;
     debug_assert_eq!(client.database(), database);
-    Ok((Arc::new(client), database))
+    Ok((Arc::new(client), account, database))
 }
 
 /// Changes the app password. Only the master record is re-sealed, so no wallet row is rewritten

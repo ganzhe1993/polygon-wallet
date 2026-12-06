@@ -101,34 +101,35 @@ pub fn setup(s: &State, t: &AppTheme) -> El {
                 t!("setup.cloud_title"),
                 t!("setup.cloud_body"),
             ));
-            items.push(
-                ui::card(t)
-                    .gap(14.0)
-                    .child(ui::labelled(
+            // The account id is part of every D1 route, but the token usually names its one
+            // account; the second field is the fallback when it cannot (see `State::setup_begin`).
+            let mut cloud = ui::card(t).gap(14.0).child(ui::labelled(
+                &k,
+                t!("setup.token_label"),
+                ui::input(
+                    &k,
+                    "setup/token",
+                    &s.setup.token,
+                    |s: &mut State| &mut s.setup.token,
+                    t!("setup.token_placeholder"),
+                    true,
+                ),
+            ));
+            if s.setup.show_account {
+                cloud = cloud.child(ui::labelled(
+                    &k,
+                    t!("setup.account_label"),
+                    ui::input(
                         &k,
-                        t!("setup.token_label"),
-                        ui::input(
-                            &k,
-                            "setup/token",
-                            &s.setup.token,
-                            |s: &mut State| &mut s.setup.token,
-                            t!("setup.token_placeholder"),
-                            true,
-                        ),
-                    ))
-                    .child(ui::labelled(
-                        &k,
-                        t!("setup.account_label"),
-                        ui::input(
-                            &k,
-                            "setup/account",
-                            &s.setup.account,
-                            |s: &mut State| &mut s.setup.account,
-                            t!("setup.account_placeholder"),
-                            false,
-                        ),
-                    )),
-            );
+                        "setup/account",
+                        &s.setup.account,
+                        |s: &mut State| &mut s.setup.account,
+                        t!("setup.account_placeholder"),
+                        false,
+                    ),
+                ));
+            }
+            items.push(cloud);
             items.push(ui::notice(
                 t,
                 icons::shield(15.0, t.muted),
