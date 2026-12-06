@@ -70,8 +70,19 @@ zbus-secret-service-keyring-store = { version = "1", features = ["rt-async-io-cr
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-native-keyring-store = "1"
 # Windows Hello for the launch lock. UserConsentVerifier is a WinRT class; RoInitialize gives
-# the worker thread its apartment. The single unsafe call is documented in src/gate/windows.rs.
-windows = { version = "0.62", features = ["Security_Credentials_UI", "Win32_System_WinRT"] }
+# the worker thread its apartment. The unsafe calls are documented in src/gate/windows.rs.
+# Foundation + the Win32 window calls are for IUserConsentVerifierInterop, which owns the Hello
+# prompt to the app window (centered and modal) instead of leaving it unowned in a corner.
+windows = { version = "0.62", features = [
+    "Foundation",
+    "Security_Credentials_UI",
+    "Win32_Foundation",
+    "Win32_System_WinRT",
+    "Win32_UI_WindowsAndMessaging",
+] }
+# The async operation type IUserConsentVerifierInterop returns. It is already in the tree through
+# `windows`, which does not re-export it.
+windows-future = "0.3"
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["keychain"] }

@@ -3412,6 +3412,7 @@ dependencies = [
  "ureq",
  "uuid",
  "windows",
+ "windows-future",
  "windows-native-keyring-store",
  "zbus-secret-service-keyring-store",
  "zeroize",

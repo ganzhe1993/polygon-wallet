@@ -596,6 +596,17 @@ Checked against `5df9b6d` (2026-12-05); re-verify with **Finding Rune answers** 
   `RequestVerificationAsync` are joined off the UI thread. `Available` means a Hello method
   (including PIN) is enrolled; `NotConfiguredForUser` is the forced-setup case.
   (`src/gate/windows.rs`)
+- **A desktop app must own the Windows Hello prompt to a window.** `UserConsentVerifier`'s
+  `RequestVerificationAsync` is the UWP form and takes no window, so Windows shows the prompt as
+  an unowned top-level window at the default position — the top-left of the primary monitor, not
+  centered on the app. Desktop apps are documented to use
+  `IUserConsentVerifierInterop::RequestVerificationForWindowAsync(hwnd, message)` instead: the
+  owning window centers the prompt on it, makes it modal and brings the app forward. Rune exposes
+  no native handle, so `src/gate/windows.rs` takes the first visible, unowned top-level window of
+  the process through `EnumWindows` (this app owns one window) and falls back to the UWP call when
+  it finds none. The interop factory is reached with `RoGetActivationFactory` on the same runtime
+  class name, and the returned `windows_future::IAsyncOperation` is joined on the worker thread.
+  (`src/gate/windows.rs`)
 - **`pkexec` is not biometric.** It authenticates through polkit, which on a default desktop asks
   for the administrator password; `fprintd-verify` is the fingerprint path and is tried first.
   (`src/gate/linux.rs`)
