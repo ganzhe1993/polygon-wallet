@@ -24,6 +24,7 @@ SERVICE=polygon-wallet
 DEFAULT_ACCOUNTS=("@app-password" "@cf-token")
 DRY_RUN=0
 ALL=0
+PROBLEM=0
 
 if [[ -t 1 ]]; then
   BOLD=$'\033[1m'; DIM=$'\033[2m'; GREEN=$'\033[32m'; YELLOW=$'\033[33m'; RESET=$'\033[0m'
@@ -76,12 +77,14 @@ linux_gdbus_delete() {
         --method org.freedesktop.Secret.Item.Delete 2>&1); then
     if [[ $result == *prompt* ]]; then
       warn "钥匙环已锁定：$path 需要先解锁；请解锁登录钥匙环后重跑。"
+      PROBLEM=1
     else
       say "已删除 Secret Service 项：$path"
     fi
   else
     warn "删除失败：$path"
     note "$result"
+    PROBLEM=1
   fi
 }
 
@@ -121,7 +124,12 @@ linux_delete_with_secret_tool() {
   fi
   if err=$(secret-tool clear "${attrs[@]}" 2>&1); then
     if linux_still_present "$account"; then
-      warn "$account 仍然存在：钥匙环可能已锁定，请解锁登录钥匙环后重跑。"
+      if [[ $account == "*" ]]; then
+        warn "service=$SERVICE 仍有记录：钥匙环可能已锁定，请解锁登录钥匙环后重跑。"
+      else
+        warn "$account 仍然存在：钥匙环可能已锁定，请解锁登录钥匙环后重跑。"
+      fi
+      PROBLEM=1
     elif [[ $account == "*" ]]; then
       say "已删除 service=$SERVICE 的全部记录"
     else
@@ -132,7 +140,8 @@ linux_delete_with_secret_tool() {
       *org.freedesktop.secrets*|*autolaunch*|*D-Bus*|*dbus*)
         die "Secret Service 不可用：$err" ;;
       *IsLocked*|*locked*|*Locked*)
-        warn "$account 还在钥匙环里且处于锁定状态；请先解锁登录钥匙环再重跑。" ;;
+        warn "$account 还在钥匙环里且处于锁定状态；请先解锁登录钥匙环再重跑。"
+        PROBLEM=1 ;;
       *)
         note "没有找到 $account（跳过）" ;;
     esac
@@ -224,7 +233,13 @@ esac
 say ""
 if (( DRY_RUN )); then
   say "dry-run：没有删除任何东西。"
-else
-  say "${GREEN}完成${RESET}：下一次启动 Polygon Wallet 会进入设置页。"
-  note "只删了本机钥匙库；云端 D1 的钱包行和 prefs.json 都没有动。"
+  exit 0
 fi
+
+if (( PROBLEM )); then
+  warn "没有全部删除：见上面的提示；处理后再重跑。"
+  exit 1
+fi
+
+say "${GREEN}完成${RESET}：下一次启动 Polygon Wallet 会进入设置页。"
+note "只删了本机钥匙库；云端 D1 的钱包行和 prefs.json 都没有动。"
