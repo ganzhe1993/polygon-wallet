@@ -29,70 +29,44 @@ pub fn home(s: &State, t: &AppTheme) -> El {
         );
     };
     let name = wallet.name.clone();
-    let k = crate::theme::kit(t.dark);
 
     let mut items: Vec<El> = Vec::new();
-    // The name is editable in place: there is no separate wallet settings page.
-    if s.wallet_detail.renaming {
-        items.push(
-            col()
-                .w_full()
-                .gap(8.0)
-                .pt(2.0)
-                .child(ui::labelled(
-                    &k,
-                    t!("home.name"),
-                    ui::input(
-                        &k,
-                        "home/rename-input",
-                        &s.wallet_detail.rename,
-                        |s: &mut State| &mut s.wallet_detail.rename,
-                        t!("create.name_placeholder"),
-                        false,
-                    ),
-                ))
-                .child(
-                    row()
-                        .w_full()
-                        .gap(8.0)
-                        .child(col().grow(1.0).min_w(0.0).child(ui::primary_tx(
-                            t,
-                            t!("common.save"),
-                            "home/rename-save",
-                            true,
-                            |s: &mut State, tx: &mut rune::Tx| s.commit_rename(tx.clock()),
-                        )))
-                        .child(col().grow(1.0).min_w(0.0).child(ui::secondary(
-                            t,
-                            t!("common.cancel"),
-                            "home/rename-cancel",
-                            |s: &mut State| s.cancel_rename(),
-                        ))),
-                ),
-        );
-    } else {
-        items.push(
-            row()
-                .key("home/rename")
-                .role("button")
-                .label(t!("home.name"))
-                .focusable(true)
-                .w_full()
-                .center_y()
-                .gap(8.0)
-                .pt(2.0)
-                .on_press(|s: &mut State| s.begin_rename())
-                .child(
-                    text(name)
-                        .font(ui::HEADING)
-                        .color(t.text)
-                        .grow(1.0)
-                        .truncate(),
-                )
-                .child(ui::network_pill(t, s.network))
-                .child(icons::chevron_right(14.0, t.faint)),
-        );
-    }
+    // The name is one row with its own edit button; the rename dialog in `view.rs` is the only
+    // place it changes. Tapping the name itself does nothing, so the row cannot be mistaken for
+    // a page that opens a wallet settings screen (there is none).
+    items.push(
+        row()
+            .key("home/name")
+            .w_full()
+            .center_y()
+            .gap(8.0)
+            .pt(2.0)
+            .child(
+                text(name)
+                    .font(ui::HEADING)
+                    .color(t.text)
+                    .grow(1.0)
+                    .truncate(),
+            )
+            .child(ui::network_pill(t, s.network))
+            .child(
+                row()
+                    .key("home/rename")
+                    .role("button")
+                    .label(t!("home.edit_name"))
+                    .focusable(true)
+                    .size(32.0, 32.0)
+                    .radius(10.0)
+                    .center()
+                    .fill(t.surface_2)
+                    .border(1.0, t.line)
+                    .hover(t.line)
+                    .press(t.line_strong)
+                    .motion(rune::tok::motion::SNAPPY)
+                    .on_press(|s: &mut State| s.begin_rename())
+                    .child(icons::edit(16.0, t.muted)),
+            ),
+    );
 
     items.push(balance_card(
         t,
@@ -217,6 +191,50 @@ pub fn home(s: &State, t: &AppTheme) -> El {
     );
 
     ui::screen(s, "home", t, el(), ui::body(items), None)
+}
+
+/// The rename dialog, drawn in the same panel as the transfer detail. The title already says
+/// what the one field is for, so there is no second "Name" label and no divider to separate
+/// them. It is an overlay so the page underneath keeps its scroll, and Escape or an outside
+/// press cancels exactly like the Cancel button.
+pub fn rename_dialog(s: &State, t: &AppTheme) -> El {
+    let k = crate::theme::kit(t.dark);
+    let children = vec![
+        text(t!("home.edit_name"))
+            .font(ui::HEADING)
+            .color(t.text)
+            .w_full()
+            .wrap(),
+        ui::input(
+            &k,
+            "home/rename-input",
+            &s.wallet_detail.rename,
+            |s: &mut State| &mut s.wallet_detail.rename,
+            t!("create.name_placeholder"),
+            false,
+        ),
+        row()
+            .w_full()
+            .gap(8.0)
+            .child(col().grow(1.0).min_w(0.0).child(ui::primary_tx(
+                t,
+                t!("common.save"),
+                "home/rename-save",
+                true,
+                |s: &mut State, tx: &mut rune::Tx| s.commit_rename(tx.clock()),
+            )))
+            .child(col().grow(1.0).min_w(0.0).child(
+                // Matches the primary's height: side by side, a 46 pt secondary next to a
+                // 52 pt primary reads as a misaligned row, not as a hierarchy.
+                ui::secondary(t, t!("common.cancel"), "home/rename-cancel", |s: &mut State| {
+                    s.cancel_rename()
+                })
+                .h(52.0),
+            )),
+    ];
+    ui::dialog(t, "rename-dialog", t!("home.edit_name"), children, |s: &mut State| {
+        s.cancel_rename()
+    })
 }
 
 /// 收款页：地址二维码 + 完整地址 + 复制，不再是浮在市场上的弹框。

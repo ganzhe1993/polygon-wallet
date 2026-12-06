@@ -62,6 +62,18 @@ pub fn copy(size: f32, color: Color) -> El {
     glyph(&COPY, size, color)
 }
 
+/// Edit: a pencil outlined as one shape, with a short rule where the tip meets the body. The
+/// body is drawn as a closed wedge rather than a parallel pair of lines, so it stays a pencil
+/// at 16 pt instead of reading as a slash.
+const EDIT: Icon = mark!(
+    "edit",
+    r#"<path d="M4.9 19.1 5.65 15.1 15.8 4.95a1.9 1.9 0 0 1 2.7 0l.55.55a1.9 1.9 0 0 1 0 2.7L8.85 18.35Z"/><path d="M14.25 6.5 17.5 9.75"/>"#
+);
+
+pub fn edit(size: f32, color: Color) -> El {
+    glyph(&EDIT, size, color)
+}
+
 /// Settings: an eight-tooth cog with a hollow hub. Sliders read as an equaliser at 21 pt, and
 /// ring knobs turn to mush at 17; a cog is the one signifier that survives every size.
 const SETTINGS: Icon = mark!(

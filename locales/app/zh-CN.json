@@ -132,6 +132,7 @@
   "home.backup_row": "备份私钥",
   "home.balance": "余额",
   "home.empty_activity": "还没有转账记录。",
+  "home.edit_name": "编辑名称",
   "home.name": "名称",
   "home.receive": "收款",
   "home.remove": "从云端数据库删除",

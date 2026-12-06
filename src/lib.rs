@@ -2431,6 +2431,48 @@ mod tests {
         assert!(rt.state.tx_detail.is_none(), "Close dismisses the dialog");
     }
 
+    /// The name row's edit button opens the rename dialog in the same panel as the transfer
+    /// detail (90% wide, centred), and Save writes the name through the one commit path.
+    #[test]
+    fn the_edit_button_opens_the_rename_dialog_in_the_transfer_detail_panel() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_home(&mut rt.state);
+        settle(&mut rt);
+        assert!(
+            rt.presented("rename-dialog").is_none(),
+            "the dialog is closed until the edit button is pressed"
+        );
+
+        tap(&mut rt, "home/rename");
+        assert!(
+            rt.state.wallet_detail.renaming,
+            "the edit button opens the dialog"
+        );
+        let ([x, y, w, h], _) = rt
+            .presented("rename-dialog/panel")
+            .expect("the rename panel");
+        assert!((w - model::PHONE_W * 0.9).abs() < 0.5, "panel width {w}");
+        assert!(
+            (x - (model::PHONE_W - w) / 2.0).abs() < 0.5,
+            "panel is horizontally centred, x {x}"
+        );
+        assert!(
+            (y + h / 2.0 - model::PHONE_H / 2.0).abs() < 0.5,
+            "panel is vertically centred, y {y}, h {h}"
+        );
+        assert!(rt.presented("home/rename-input").is_some());
+
+        rt.state.wallet_detail.rename = TextEdit::new("Daily");
+        settle(&mut rt);
+        tap(&mut rt, "home/rename-save");
+        assert!(
+            !rt.state.wallet_detail.renaming,
+            "Save dismisses the dialog"
+        );
+        assert_eq!(rt.state.wallet().map(|wallet| wallet.name.as_str()), Some("Daily"));
+    }
+
     #[test]
     fn history_loads_older_pages_until_the_cursor_is_exhausted() {
         let _locale = i18n::test_guard();

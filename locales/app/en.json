@@ -132,6 +132,7 @@
   "home.backup_row": "Back up private key",
   "home.balance": "Balance",
   "home.empty_activity": "No transfers yet.",
+  "home.edit_name": "Edit name",
   "home.name": "Name",
   "home.receive": "Receive",
   "home.remove": "Delete from the cloud database",

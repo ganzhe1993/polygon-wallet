@@ -1,5 +1,5 @@
 //! The root view: one phone-shaped column, the current screen, and the layers that float above
-//! it (a toast and the remove-wallet confirmation).
+//! it (a toast, the rename dialog and the remove-wallet confirmation).
 //!
 //! Pure: it reads `State` and the theme, and returns elements. Every handler it attaches only
 //! queues a method on `State`; nothing here touches keys, files or the network.
@@ -80,6 +80,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // `.absolute(0.0, 0.0).w_full().h_full()` then covers the whole window, titlebar included.
     if let Some(message) = s.toast {
         root = root.child(toast_layer(&t, message));
+    }
+    if s.screen == Screen::Home && s.wallet_detail.renaming {
+        root = root.child(ui::home::rename_dialog(s, &t));
     }
     if s.screen == Screen::Home && s.wallet_detail.removing {
         root = root.child(remove_sheet(s, &t));

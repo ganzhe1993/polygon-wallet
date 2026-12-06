@@ -132,6 +132,7 @@
   "home.backup_row": "개인 키 백업",
   "home.balance": "잔액",
   "home.empty_activity": "아직 이체 내역이 없습니다.",
+  "home.edit_name": "이름 편집",
   "home.name": "이름",
   "home.receive": "받기",
   "home.remove": "클라우드 데이터베이스에서 삭제",
