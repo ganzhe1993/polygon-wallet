@@ -1,0 +1,626 @@
+# Polygon Wallet — agent rules
+
+A cross-platform Rune app (Windows, Linux, macOS, iOS, Android): plain Rust views, GPU-rendered,
+checked headlessly. It draws a **single-signature Polygon PoS wallet** in a fixed 390 × 844 phone
+frame (centred, not resizable). Each wallet is one EOA; its key is sealed with the one app-wide
+password and stored in the operating system's key vault. Sending, showing the key QR and writing
+a backup each ask for that password, and the raw key exists only in a zeroizing buffer for that
+operation. The backup is a standard Ethereum keystore JSON. This file is about **this** app; the framework it compiles
+against is the pinned Rune checkout (see **Finding Rune answers**), with `crates/rune/README.md`
+and `examples/` for the framework, and `crates/rune-kit/README.md` for components.
+
+The interface map — screens, keys, navigation, the `store.rs`/`keystore.rs` seams, and what is
+not built yet — is `docs/ui.md`. The product spec is `docs/POLYGON_WALLET_TASK.md`; its §4 is the
+key-storage model. A behaviour, key or copy change updates `docs/ui.md` (and the spec when they
+disagree) in the same commit: a screen that disagrees with those documents is a bug, not a
+variant.
+
+## Where rules live
+
+Keep this file for stable, project-wide agent rules. Put concrete feature-implementation design —
+especially counterintuitive choices — in a comment at the relevant code, not in this file; explain
+why it is written that way so readers do not accidentally change it through not understanding.
+Required behaviour and copy documentation still go in `docs/ui.md` (and the spec when they disagree).
+
+## Commands
+
+```sh
+./dev.sh                                      # watch + restart: rebuild and reopen on save
+./dev.sh --once                               # build and open the window once
+./dev.sh --scene send                         # open straight on a scene (still watched)
+./dev.sh --scene home --snap /tmp/home.png    # headless picture, no window
+./dev.sh --watch --check                      # re-run the gates on every save
+./dev.sh --check                              # the three gates: check --all-targets + test + keys
+./dev.sh --list                               # every scene name
+./dev.sh --release                            # optimised build (needs features = ["tooling"] to snap)
+脚本工具\启动钱包界面.cmd                      # Windows: build + open the window (dev.sh --once)
+脚本工具\启动钱包界面.cmd -Watch               # Windows: rebuild + reopen on every save (cargo-watch)
+脚本工具\启动钱包界面.cmd -Scene send          # Windows: open straight on a scene
+脚本工具\启动钱包界面.cmd -Check               # Windows: the three gates
+脚本工具\启动钱包界面.cmd --scene home --snap C:\tmp\home.png   # headless picture
+./android.sh --build-only --abi x86_64        # APK in target/android/polygon-wallet/x86_64/
+./android.sh --abi x86_64                     # build + adb install + launch (needs ANDROID_HOME)
+cargo check --all-targets && cargo test       # must pass before any handoff
+python3 scripts/check-keys.py                 # every t!/tn! key exists in all 9 catalogs
+scripts/reset-app-state.sh                    # stop the app + clear its state dirs (clean manual run)
+rune dev                                      # hot-patch src/view.rs + src/ui/**
+cargo run -- --list-scenes
+cargo run -- --snap /tmp/home.png --scene home --settle --scale 2
+cargo run -- --tree /tmp/home.json --scene home --settle
+cargo run -- --snap /tmp/home.png --scene home --settle --scale 2 --theme light
+```
+
+**改完代码不要手动启动应用。** 开发时自动重启一直在跑（`./dev.sh`）：保存即重建、
+重启窗口并显示最新界面，再手动开一个只会多出一份。需要看画面时用上面的 `--snap`
+无窗口截图（自动单次）。确实要单独开一次窗口用 `./dev.sh --once`。
+Windows 上用 `脚本工具\启动钱包界面.cmd`（PowerShell 版 dev.sh，说明见 `脚本工具\说明.txt`）：
+默认只构建并开一次窗口，`-Watch` 才盯保存；其余参数（`-Scene`、`--snap`、`--tree`、`-Release`、
+`-Check`、`-List`）照传，未知参数原样交给程序。
+
+Keep iterated code in `src/view.rs` and `src/ui/`: `rune dev` hot-patches function bodies
+(and value-only `const`s) while preserving state and scroll. A signature, struct/type, `static`,
+import, trait impl, layout/discriminant `const` or dependency edit forces a rebuild and relaunch;
+`rune.toml` lists the patched globs. State that must survive a patch lives in `State`, not in a
+view helper.
+
+Every other flag goes to the binary untouched (`--at`, `--script`, `--frames`, `--tree-at`,
+`--crop KEY`, `--trace`, `--video`, `--html`, `--theme dark|light`); the full list and worked
+examples are in the pinned checkout's `crates/rune/README.md` → **Agent tooling** and
+`crates/rune/src/tooling/args.rs`. Debug builds include the headless flags; a release build needs
+`features = ["tooling"]`. A headless run skips `on_ready` unless `--realtime`, so scene fixtures
+must not depend on it. `--scale 2` on 390 × 844 writes a 780 × 1688 PNG: crop it
+(`convert in.png -crop 780x120+0+1080 +repage out.png`) and **look** at the region you changed.
+
+## Shape
+
+```
+src/lib.rs       modules, AppSpec/start (window, scenes, poll), scene fixtures, Runtime tests
+src/main.rs      desktop entry point; calls the library's start()
+src/android_jni.rs  the one JNI module: hands the JavaVM + Application to ndk-context
+src/view.rs      fn view(s: &State, cx: &mut Cx<State>) -> El, plus the toast/sheet layers
+src/ui/mod.rs    shared chrome: screen, header, menu, card, input, notice, sheet, toast
+src/ui/*.rs      one file per screen group: list, create, home, backup, settings, icons
+src/app.rs       the state machine: Screen/Menu, wizard steps, send stages, tick(clock, tx)
+src/model.rs     pure types + formatting (no Rune types): Network, Asset, Wallet, amounts
+src/keystore.rs  the only key store: Vault trait + platform backends for sealed records; no file fallback
+src/keys.rs      app-level master/wallet keys over the vault; create, open, change password
+src/seal.rs      app-password envelope: Argon2id + XChaCha20-Poly1305; no Rune types
+src/backup.rs    standard Ethereum keystore v3 JSON export/read and destination; no Rune types
+src/evm.rs       secp256k1 address derivation, Keccak, RLP, EIP-1559 and ERC-20 calldata
+src/chain.rs     Polygon JSON-RPC: balances, nonce, fees, gas estimate, activity, broadcast, receipt
+src/store.rs     public wallet records on disk (address, name, cached activity); no keys
+src/prefs.rs     remembered language, bottom-bar layout and the password_set flag; no keys
+src/theme.rs     AppTheme (dark/light), Kit, metrics, gradients
+src/i18n.rs      t!/tn!/tf over the catalogs, process-wide locale, test_guard
+build.rs         locales/app/*.json → OUT_DIR/locales.rs; fails on a missing key or placeholder
+locales/app/     en (source + fallback), zh-CN, zh-TW, ko, ja, ru, es, pt, hi
+docs/ui.md       screens, keys, navigation, the store.rs and keystore.rs seams
+docs/POLYGON_WALLET_TASK.md  product spec and key-storage model
+scripts/check-keys.py  code ↔ catalogs checker (run by ./dev.sh --check)
+android/         AndroidManifest + launcher icons (package dev.polygon.wallet)
+android.sh       no-Gradle APK build / install / launch (mirrors rune's android-run.sh)
+```
+
+The crate is a library (`cdylib` + `rlib`) plus a thin desktop binary, so the same state and
+views run in the desktop window and in the Android `RuneActivity`. `#![deny(unsafe_code)]` at
+the crate root, with `src/android_jni.rs` the single `allow(unsafe_code)` exception (see
+Platforms).
+`src/model.rs`, `src/evm.rs`, `src/chain.rs`, `src/store.rs`, `src/backup.rs` and the
+shared half of `src/keystore.rs` take no Rune types; `src/app.rs` takes only `TextEdit` and
+the `Tx` that `poll` receives. Keep it that way so the logic stays testable without a window.
+
+## Finding Rune answers
+
+The framework this code compiles against is the checkout Cargo downloaded for the pinned rev — not
+the website, a newer rev's notes, or memory. Resolve it once per shell:
+
+```sh
+REV=$(sed -n 's/.*rev = "\([0-9a-f]*\)".*/\1/p' Cargo.toml | head -1)
+R=$(ls -d ~/.cargo/git/checkouts/rune-*/${REV:0:7})
+```
+
+Then go straight to the file that answers the question:
+
+| Question | Read |
+|---|---|
+| How the framework works: lifecycle, key routing, headless flags | `$R/crates/rune/README.md` |
+| A component's options and variants | `$R/crates/rune-kit/README.md`, then `$R/crates/rune-kit/src/<area>/` |
+| A builder method on `El`/`Cx`/`Tx` | `rg -n "pub fn <name>" $R/crates/rune/src/el` |
+| What an element does to layout or paint | `$R/crates/rune/src/el/` — `layout/`, `visuals/`, `text/`, `scroll.rs`, `anchor.rs`, `sticky.rs` |
+| `Runtime`'s test API | `$R/crates/rune/src/runtime/api/*.rs` and `runtime/input/api.rs` |
+| A working example of a feature | `rg -n "\.<method>\(" $R/examples` |
+| CLI and headless-run flags | `$R/crates/rune/src/tooling/args.rs` |
+| Frame pipeline, commits, state ownership | `$R/ARCHITECTURE.md` |
+| Why a decision was made | `$R/research/` |
+| What a newer rev changed | `$R/CHANGELOG.md` and `$R/changelog/` |
+
+What makes a lookup fast:
+
+- Grep the implementation, not prose. `rg -n "fn <name>" <crate>/src` lands on the behaviour and
+  its doc comment, which is the contract ("skips exiting elements", "takes no layout width").
+  README prose lags and the docs site may describe another rev.
+- A builder's default is the field initializer in the same module: `rg -n "<field>: " <file>`.
+- Behaviour tests are the best examples: `rg -n "<thing>" $R/crates/rune/src --glob '*_tests.rs'`
+  and `$R/crates/rune/src/**/tests/`.
+- For anything about **this** app's tree, stop reading source and ask the binary:
+  `cargo run -- --tree /tmp/t.json --scene NAME --settle` is ground truth for keys, roles,
+  labels and rects.
+- `$R/scripts/app-audit .` scans this repo for startup and frame-budget pitfalls (heuristics;
+  `--strict` exits 1 on a finding). Run it before claiming a perf win.
+- **Never write into `~/.cargo/git/checkouts/`.** It is a Cargo cache: a rev bump deletes it. Put
+  app-specific conclusions in this file's matching section, framework conclusions in **Learnings**
+  with the file that proves them, and durable UI facts in `docs/ui.md`.
+
+## Platforms
+
+This project is cross-platform: Windows, Linux, macOS, iOS and Android are all first-class
+targets. Desktop is not the default assumption.
+
+- Design every feature for all five targets before writing it. Platform APIs sit behind a
+  trait/`#[cfg(..)]` seam and the shared path compiles on every target; no target's code leaks
+  into the common path.
+- `src/app.rs`, `src/view.rs`, `src/ui/`, `src/model.rs`, `src/theme.rs` and the shared half of
+  `src/keystore.rs` are the core: keep them free of platform types. A platform
+  vault implementation is the only place a key operation names an OS API. `src/main.rs` is the
+  desktop shell; the Android target loads the same library through `src/android_jni.rs`
+  (`JNI_OnLoad` → Rune's host), and an iOS target gets its own entry point the same way.
+- OS-specific code gets its own module with one abstraction per capability (storage, keystore,
+  biometrics, camera, clipboard, file dialogs); never scatter `#[cfg(target_os)]` through the
+  shared path for a future mobile feature.
+- The 390 × 844 phone frame is already a mobile viewport: on iOS/Android it becomes the screen,
+  safe-area insets included. Assume platform differences — DPI/scale, fonts, path separators and
+  case sensitivity, line endings, locale, clipboard, file dialogs and input (hover/right-click are
+  not mobile gestures).
+  Snapshots run at `--scale 2` for a reason; never hard-code a pixel ratio.
+- `#![deny(unsafe_code)]` keeps the app free of hand-written unsafe. Business logic stays in
+  pure-Rust crates; a native crate (the platform key store, TLS) lives behind a module and has a
+  written reason in `Cargo.toml`. The Android Keystore JNI bridge is the one documented
+  exception: `src/android_jni.rs` sets `#![allow(unsafe_code)]`, and it is kept off the shared
+  path. Never lift the deny for the rest of the app.
+- A target with no implementation yet is a gap to wire, not a reason to exclude it. Keep it
+  compiling and fall back by capability (see `keystore::platform()`), never by claiming
+  unwired behaviour.
+
+## Views
+
+- `view` is pure: no I/O, no clock reads, no randomness, no sleeps, no locks, no `println!`,
+  no global mutation. It reads `State` and `cx.system_dark()` and returns elements.
+- Every testable/animated element has a stable `.key("area/thing")` (never a list index), a
+  `.role(..)`, a `.label(..)` or `.help(..)` (icon-only controls included) and `.focusable(true)`
+  where the keyboard can reach it. `.key` is retained identity and the automation id; `.test_id`
+  is a second selector that survives a key rename and is reported in `--tree` as `testId`.
+- Stateful controls also declare `checked`/`expanded`/`value`; a custom widget that is only
+  painted has no meaning to a reader. Container-managed widgets handle bubbled actions with
+  `.on_a11y_action(..)`.
+- Handlers (`.on_press`, `.on_drag`, `.on_key`) call methods on `State`; work belongs there, not
+  in `view`.
+- Colours, sizes and motion come from `theme::AppTheme`, `theme::kit(dark)`, `theme::metrics` and
+  `ui::*` text styles; never a raw `Color`, px size or duration at a call site.
+- Floating layers you own (toast, sheet, scrim) are siblings of the screen attached by
+  `view.rs`, not children of the scroll body; give them
+  `.absolute(0.0, 0.0).w_full().h_full()`. A bare `el()` root stacks children at the origin.
+
+## Hard rules for this app
+
+These are app facts, not layout advice: a screen that violates one is wrong even when it looks
+right.
+
+- **This build has never shipped; never add compatibility code.** There is no supported old data:
+  key records, backups, preferences, saved state and scene fixtures may change format freely.
+  Replace the reader/writer, delete the old branch and its tests, and start tests from the current
+  format. Do not add a migration for a format that never reached a user.
+
+- **Single key, single signature.** Every wallet is one EOA on Polygon: one key, one address,
+  one signature. There is no Safe, no owner list, no threshold, no pairing, no second signer and
+  no downgrade switch. Never add a multisig mode or a "confirm on another device" step to this
+  app; a user who needs that uses a dedicated multisig wallet instead.
+- **One app-wide password, one sealed record per wallet.** The password derives an Argon2id key
+  that seals a random master; the master seals every wallet key. `keystore::Vault` stores only
+  those opaque records (the system vault, or Android Keystore wrapping a sandbox record). There is
+  no file fallback: a target without a vault returns `VaultError::Unavailable`. The password is
+  entered at creation, before sending, before showing the QR and before writing a backup; the key
+  only exists inside a `Zeroizing` buffer for that operation. `BackupForm.secret` is a
+  `Zeroizing<String>` cleared by every route out of the screen. Forgetting the password is
+  permanent: there is no reset. Changing it re-seals the master only; backups already made keep
+  the old password.
+- **The QR is the raw key; the backup is a standard keystore.** Once the password gate passes, the
+  QR contains `0x` + 64 hex and any EVM wallet can import it, so the screen must warn that anyone
+  who sees it controls the wallet. The file path writes a standard Ethereum keystore v3 JSON
+  (PBKDF2-HMAC-SHA256 + AES-128-CTR + Keccak MAC) encrypted with the same app password, so
+  MetaMask/Geth and similar wallets can import it. A private key must never reach a file,
+  application directory, environment variable, plaintext `Debug`, log or network payload by any
+  other path.
+- **No relay, no cloud, no restore flow.** There is no Worker, no Cloudflare/R2, no CF token field
+  and no upload: the backup is written to the local disk and the user decides where it goes.
+  There is no key escrow and no in-app restore page yet; importing the keystore is future work.
+  Removing a wallet deletes its record from the vault and is final; the copy must say so before
+  the confirmation, and it must not imply that the app keeps a copy. Do not reintroduce cloud sync
+  or a "convenience" export outside the backup screen.
+- **One signing path, one broadcast.** compose → review → password-unlocked signature → broadcast →
+  sent → receipt, in that order. A worker thread (`run_send` in `src/app.rs`) performs the key
+  and network calls and reports through a channel; `tick` applies the result. The sign button
+  disappears the moment signing starts. Never render "signed", "broadcast", "sent" or
+  "confirmed" before the chain says so: `SendStage::Sent` carries the real broadcast hash, and
+  the confirmation line reflects the receipt (`None` = waiting, `Some(true)` = confirmed,
+  `Some(false)` = reverted). A failure before broadcast returns as Try again.
+- **Polygon mainnet only.** `Network::chain_id()` is 137, with no testnet, no network switch and
+  no second set of chain config. The chain pill (`badge/network`) is read-only information.
+- **The desktop window cannot maximize.** Its only titlebar is the app's own band
+  (`ui::titlebar`): the band drags the window and carries Minimize and Close, never Maximize;
+  `State::tick` restores the window if a titlebar double click gets it maximized. The phone
+  stays 390 × 844 below the band (`fit_content_height` sizes the window to band + phone).
+- **One window per user.** The app owns one window. If a second launch is wired, claim
+  `rune::single_instance(..)` before `run()` and skip it under `rune::is_headless()` so
+  snapshots still run beside a live window; never add a second independent window to this shell.
+- **Every wallet is one EOA on mainnet.** Home and the list read that one address and balance;
+  inline rename and removal live on the wallet detail page. There is no wallet-settings page and
+  no per-network record.
+- **Amounts are `u128` base units end to end.** Format at the edge with
+  `model::format_amount(raw, decimals, max_frac)` and parse with `model::parse_amount`; never
+  carry a `f64` through state or a balance comparison. Both use the active locale's separators
+  (`model::number_style`): a decimal comma in ru/es/pt and Indian grouping in hi; the `_in`
+  variants take an explicit style so tests stay locale-independent. Fees come from
+  `chain::Fees` in base units; a failed refresh keeps the last known fee market rather than
+  inventing a price.
+- **Networks are values, not strings.** `Network::chain_id()`, `explorer_tx()`,
+  `explorer_address()`; never write an RPC or explorer URL inside a screen.
+- **Keep the seams.** Do not scatter `if is_demo` through the UI: scenes build a neutral
+  in-memory placeholder in `src/lib.rs`, `src/store.rs` is the public record, `src/chain.rs`
+  is the only network path, `src/keystore.rs` is the only key store, and `src/backup.rs` is the
+  only backup format. A real backend replaces a `Vault` implementation or one function, never a
+  screen.
+- **Only wired capabilities are claimed.** A target or target-specific feature is described by
+  what its code path actually does. `keystore::platform() == None` means no key storage exists;
+  never advertise biometrics, a platform store, background sync or a backup target that has no
+  module and no call path.
+- **Every screen has a scene** (`SCENES` in `src/lib.rs`) that needs no key, no network and no
+  clock; `every_screen_has_a_scene_that_renders` is the floor, not the goal.
+
+## Localisation
+
+- Every user-facing string goes through `t!("key")`, `tn!("plural.key", n)` or
+  `i18n::tf(key, &[("name", value)])`; no literal English in `ui/`, `view.rs`, `app.rs` or
+  `model.rs`. Keys built at runtime (`Network::name_key`, `SendFailure::body_key`, …) are covered
+  by `every_key_the_model_builds_is_translated` in `src/model.rs`.
+- English (`locales/app/en.json`) is the source and the fallback: add the key there first, then
+  to every other catalog. `build.rs` fails the build if a locale misses a key or has a different
+  set of `{{placeholders}}`; `scripts/check-keys.py` proves the **code** and the catalogs agree
+  (a `t!` naming a missing key, a placeholder that would reach the screen). `./dev.sh --check`
+  runs both.
+- The locale is process-wide (`CURRENT`, an `AtomicUsize` in `src/i18n.rs`). Only
+  `State::set_locale` and tests may switch it; every locale-sensitive test takes
+  `i18n::test_guard()` first, or parallel tests interleave labels. Restore English at the end of
+  a test that iterates locales.
+- Plurals use the CLDR categories the catalogs ship: `.one/.other` for en/es/pt/hi, `.other` for
+  zh/ja/ko, and `.one/.few/.many/.other` for ru. `i18n::plural` decides; never format "N items"
+  by hand.
+- Counts go through `tn!` (or `i18n::tn`), and relative times through `model::relative_time`
+  (`time.minutes`/`time.hours`/`time.days`). Never `to_string()` a count into a sentence, and never
+  hand-build an "ago" string in a view: `tick` decides the bucket, the view formats it.
+- Keep one register and one glossary per language. A new or changed term is updated in all nine
+  catalogs in the same change, not only in the string being edited; terminology follows
+  `docs/ui.md` and the product spec.
+- Adding a language: copy `en.json` to `locales/app/<tag>.json`, translate every key, add the tag
+  and its `NATIVE_NAMES` entry in `src/i18n.rs`, add `(tag, CONST)` to `LOCALES` in `build.rs`,
+  then run `cargo test && python3 scripts/check-keys.py`.
+
+## rune-kit
+
+- `TextInput::new(&s.field)` copies the `TextEdit`; `.on_edit(|s: &mut S| &mut s.field)` supplies
+  the write path. A view only has `&S`, so `ui::input` takes the `&TextEdit` **and** the write
+  closure. Call `.key(..)` on the element `build(&k)` returns, or the field is untappable.
+- `TextInput::label` / `TextArea::label` are accessibility-only and draw nothing; both default to
+  280 pt. For a visible label wrap the built control in
+  `Field::new().label(..).control(..).build(&k)` and give the input `.width(None)` so it fills
+  the field; keep `.label(..)` on the inner control for accessibility. A field that carries a
+  secret sets `.secure()` (the app's `ui::input(.., secure = true)` does), never a plain field
+  with a masked placeholder. This app has no password field; a key must never become one.
+- `SegmentedControl::new(&labels, selected)` is 232 pt wide by default and truncates longer labels;
+  use `.fit()` (segments as wide as the widest label) or `.width(Some(w)/None)`.
+- `t!` is a macro and `i18n::t` is a function: a theme parameter named `t` shadows the function
+  inside that body, so use the macro there (or `i18n::t(..)`) and never import both names in one
+  module (`E0252`).
+- `Shape::new().stroke(points, width, color)` is the 3-argument open polyline with round caps;
+  `stroke_with(points, closed, width, cap, color)` is the 5-argument form used by `ui::icons`.
+  A chained `.stroke(pts, w, LineCap::Round, color)` is the wrong arity — the usual cause when a
+  hand-drawn icon looks like a tick.
+- A card that stacks children is a `col()`; a `row()` of grown cards needs `.items_start()` and
+  `.min_w(0.0)` on each card, or flex sizing lets them overlap.
+- Overlay builders (sheets, menus) collect into a `&mut layer` at the root: `view.rs` creates the
+  `Vec`, screens append, and the layer is attached after the screen. Kit overlay builders
+  (`Menu`, `Select`) take `.build(&k, &mut layer)` and return their trigger. A dialog that is only
+  a child of the scroll body scrolls away with it.
+- Build controls from `theme::kit(dark)` (a `Kit::from_palette`); don't hand-roll control colours
+  that the kit already draws. A `Color` comes from `rune::color::hex("#rrggbb")`, `oklch(..)` or
+  an `AppTheme` field; there is no `from_rgb8`.
+- `Runtime` does not call the app's `poll`; tests attach it (`rt.poll = Some(poll)`). Direct
+  `rt.state` writes need `rt.invalidate()` before the next frame.
+
+## Fonts and text
+
+- This app does not set `AppSpec::fonts`: Rune's built-in faces are used and nothing is embedded.
+  They are the font contract; never hard-code a family or assume a system font has the glyph.
+  If a script needs its own face, remember `AppSpec::fonts` **replaces** the built-in list
+  rather than appending to it — ship every face the UI needs in that one slice, and register the
+  script's fallback (`App::script_fallback` / `Tx::set_script_fallback`) where the automatic
+  fallback does not apply.
+- Sizes and weights only from `src/ui/mod.rs` (`DISPLAY`, `TITLE`, `HEADING`, `BODY`, `BODY_LH`,
+  `LABEL`, `CAPTION`, `CAPTION_LH`, `MICRO`, `MONO`); no raw size/weight at call sites. Body copy
+  that may wrap uses `BODY_LH`/`CAPTION_LH`, not the tight siblings.
+- Addresses, hashes and amounts use `MONO`, and long ones need `.wrap_anywhere()` (see Layout).
+- Nine catalogs include Chinese, Japanese, Korean and Hindi: a new text style or window size must
+  keep those scenes legible (`--scene zh-cn`, `--scene ru`, `--scene hi`), not just English.
+- A Devanagari danda (`।`) that directly follows a Latin word renders as a broken vertical block:
+  the run is shaped by the Latin face. End the sentence on a Devanagari word (or use `.`); keep
+  the danda next to Devanagari text, where the fallback picks the Devanagari face.
+
+## State
+
+- One `State` in `src/app.rs`, one enum per mode; no clusters of `bool`/`Option`/`Instant`.
+  `Screen`, `Menu`, `CreateStep`, `SendStage` and `SignPhase` are the machine; `CreateStep`
+  advances through `State::create_next()`, not ad-hoc flags.
+- `State::tick(clock, tx)` is `AppSpec::poll`. It returns `true` **only** when something visible
+  changed, so an idle window draws nothing. It owns the toast expiry, the signing phases
+  (0.75 s / 0.85 s) and the minute that ages "3 minutes ago".
+- Timers use `tx.wake_at(..)`; handle the wake in `tick`. No `sleep`, no background thread that
+  mutates state directly.
+- Public records and preferences are written by one lazily started worker in send order, so a
+  refresh that lands after a rename cannot restore the old name on disk. An action whose toast
+  reports the save waits for its acknowledgement; a cache write queued from `tick` never makes
+  a frame wait for the filesystem. Every scene fixture sets `State::is_scene`, which makes those
+  writes no-ops: `--scene` runs in a normal window, and its placeholder must never overwrite real
+  records or settings.
+- `now_ms()` is refreshed by `tick` once a second; `view` uses `s.now`, never the clock.
+- Startup work (locale detection, loading the public wallet records) belongs in `State::default`
+  or `on_ready`, never in `view`. The key vault and Polygon are touched only from handlers or
+  worker threads, never during a frame. An update that is not frame 1's state lands with
+  `Tx::instant()`.
+- `poll` runs before input and again after every non-`live_only` handler, alternating with input
+  it queues, up to four follow-up rounds; a handler's write is visible in the same frame. A
+  `live_only` handler runs no follow-up poll: if the view reads what it changed, call
+  `Tx::request_poll()`.
+- Off-thread work lands through `Latest<T>`, `rune::task::spawn` / `task::serve` or `machine`,
+  then a wake read in `poll`; high-frequency values use `Live<T>` with `Tx::live_only()`. Never
+  hold a lock in `view`, never mutate `State` from another thread, and never let a stale answer
+  overwrite a newer one.
+
+## Layout
+
+- The window is fixed at 390 × 844 (`.centered()`, `resizable: false`). Every screen is designed
+  for that one size; adding breakpoints is out of scope, not a fallback.
+- The header height comes from `theme::metrics`; the bottom menu reads `State::layout`; don't
+  restate `48.0`/`72.0` at a call site.
+- Rune is Taffy flex/grid with `flex-shrink: 0` and `border-box` defaults. Borders paint inside
+  the box and take no layout width; `.border_layout()` opts into a device-pixel-snapped border
+  that does, so a padding calculation that adds the border is off by it.
+- **Text never wraps unless asked.** A sentence/paragraph needs `.w_full().wrap()`; an unbroken
+  string (address, hash, id) needs `.w_full().wrap_anywhere()`; a one-line row/label needs
+  `.truncate()` or `.max_lines(n)`. A wrapping child of a `row()` also needs `.min_w(0.0)` or
+  `.shrink()`: flex `min-width:auto` otherwise keeps it at max-content width and it overflows
+  with no error and no ellipsis. Before rendering, list the suspects —
+  `grep -rn "text(" src/ui | grep "w_full()" | grep -v "wrap\|truncate"` — then look at the
+  snapshots anyway: a clipped sentence passes `cargo check` and every test.
+  `.truncate_middle()` (keeps both ends), `.truncate_head()` (keeps the end) and
+  `.truncate_fade()` pair with `.truncate()`; all four set `flex-shrink: 1` and zero an automatic
+  `min-width`. A full address that must stay complete uses `.wrap_anywhere()`; a one-line row
+  uses `.truncate_middle()`, never a truncation that hides the middle by accident.
+- Scroll range is measured from the viewport's first child; the viewport's own `.pb(..)` is
+  **not** counted. Put bottom padding on the content column inside the scroll (see `ui::body`),
+  or the last card stops flush with the viewport edge and kisses the bottom menu. Raising the
+  menu does not help: both edges move together. `El::scroll_margin` only affects
+  `Tx::scroll_into_view`, not the scrolled-to-bottom rest position.
+- Read sizes with `cx.layout_size(key)` / `cx.layout_with(key, ..)`, not whole rects. `.grow`
+  inside an auto-height column collapses a `.scroll` to 0 — bound the ancestor height and add
+  `.min_h(0.0)` on intermediate columns.
+- Builder names are not CSS names: `.px/.py/.pt/.pb` (no `.padding_top`), `.shadow(y, blur,
+  color)` (3 args), `.radius(r)` only (no per-corner radius), `.align(Align::Center)` for text
+  (there is no `.center_text`, `.line_height` or `.align_start`; line height lives on
+  `TextStyle::lh`).
+- Popovers and sheets use `.anchored*` / the layer pattern, not ad-hoc `.absolute` offsets.
+  `.anchored_fit(..)` clamps both axes so a long menu scrolls; the viewport inside must
+  `.shrink()` with `.min_h(0.0)` on it and on the columns around it, or the list still runs off
+  the window.
+- `.sticky_top/.sticky_bottom/.sticky_left` pin during paint and hit testing without re-laying
+  out; a sticky header takes its inset from the scroll position, not a second copy in the body.
+- Long lists use `El::virtual_rows`, stable subtrees use `memo`.
+
+## Motion
+
+- Springs only: `.motion(..)`, `El::transition_motion`, `El::frame_motion`, `El::press_motion`,
+  `Transition`. No hand-stepped animation loops.
+- Frame 1 never animates; entrances start on the first commit. `Tx::instant()` lands an update
+  without motion, and a geometry test calls `frame(dt)` or `settle_all()` before reading rects.
+- Reduce Motion is automatic; don't special-case it, and never encode a duration the user
+  cannot turn off.
+
+## Performance
+
+- Idle = zero work: no always-on frame loop, no unconditional `poll` returning `true`.
+- No file I/O / `stat` / `sync` / rename in `view`, `poll`, input or animation.
+- Every cache bounded in entries and bytes (count decoded pixels; the receive QR shape cache is
+  keyed by size and scale).
+- Run the pinned checkout's `scripts/app-audit .` before claiming a perf win; `--strict` exits 1
+  on a finding. It is a heuristic, not a substitute for a flushed frame budget.
+- Work that is not visible on frame 1 belongs in `on_ready` (or `State::default` for cheap locale
+  detection) and lands with `Tx::instant()`; no network, disk or indexing in `view`/`poll`.
+- Reuse `El::virtual_rows` and `memo` instead of rebuilding a long list or a stable subtree; an
+  idle window must not rebuild the tree just because `poll` ran.
+
+## Accessibility
+
+`.label(..)` (or `.help(..)`) on icon-only controls, `.role(..)` on custom widgets,
+`.checked`/`.expanded`, `.focusable(true)`, and a keyboard path for every pointer action. A
+canvas icon inside a labelled control is `.a11y_hidden().role("presentation")`, so the control is
+what a reader announces.
+
+Accessibility is built from the tree, not from wrappers: unlabelled layout wrappers are omitted,
+so an icon-only control needs `.label(..)` or `.help(..)`. A test can read
+`Runtime::accessibility_json()` or fire `Runtime::accessibility_action(..)`; a custom widget
+handles bubbled assistive actions with `.on_a11y_action(..)`. Text-input values are not exposed as
+accessibility names; a visible label is a real `Field` label, not a placeholder colour.
+
+## Tests
+
+- `Runtime` drives frames, pointer, keys, IME and a11y without a window:
+  `Runtime::new(state, view::view, (PHONE_W, PHONE_H), Env { system_dark, scale })`. The helpers
+  in `src/lib.rs` are the pattern: `rt()` sets `rt.poll = Some(poll)`, frames and
+  `settle_all()`; `settle()` invalidates after a direct `rt.state` write; `tap()` settles before
+  `find`; `advance()` steps 1/60 s frames.
+- One test per behaviour: input → state change → presented geometry. Assert on keys
+  (`rt.presented(key)` returns `([x, y, w, h], opacity)`), not on prose.
+- `rt.find` returns the layout position while the pointer picks the presented one, so
+  `settle_all()` first (especially during an enter transition). A `--tree` key lookup ignores
+  exiting elements; use `rt.presented(key)` to watch an exit.
+- `rt.paste("...")` focuses nothing and lands on the next frame: tap the field key, paste, then
+  step a frame before reading the `TextEdit`.
+- `rt.elements()` is flat and keyed; there is no `rt.tree()`. Read the test surface in
+  `$R/crates/rune/src/runtime/api/` (`frame`, `elements`, `a11y`, `update`) and
+  `runtime/input/api.rs` before assuming a helper.
+- `rt.set_viewport((w, h), scale)` resizes without rebuilding: a scale or viewport assertion is
+  a second frame, not a second runtime. Keep the `--scale 2` snapshot in mind when asserting pixels.
+- Guard any process-wide global (cache, session) with a `Mutex`; parallel tests share it.
+- The test build keeps the public wallet store in memory (`store::memory`), so a test can never
+  rewrite the developer's `wallets.json`; test the file format through `save_to`/`load_from`.
+- Locale is process-wide: take `i18n::test_guard()` in every test that reads or writes it, and
+  restore English when the test ends.
+- `every_screen_has_a_scene_that_renders` requires every `SCENES` entry to render; add a scene
+  for each new screen and each new visible sub-state, then **look** at its snapshot. Crop and
+  scan for text reaching or crossing the right edge; unwrapped text passes `cargo check` and
+  tests.
+- Step frames; never `sleep`. `./dev.sh --check` is the handoff gate.
+- Testing must not leave junk behind: delete any files it produced that you don't need
+  (snapshots, strips, `--tree` dumps, logs, scratch dirs) before you finish.
+
+## Learnings
+
+Rune is newly released: docs lag, APIs shift. When something costs real research to figure out
+(a misdocumented API, surprising behaviour, a pattern that finally works), write the conclusion
+down **in the same session**. App-specific rules go in the section they belong to; framework facts
+that do not go here, one line naming the file that proves them. Never write into
+`~/.cargo/git/checkouts/` (a Cargo cache; a rev bump deletes it). If a skill / workflow doc for
+Rune exists, update it too. Checked against `5df9b6d` (2026-12-05); re-verify with **Finding Rune
+answers** after a bump.
+
+- **`poll` runs before input and again after every non-`live_only` handler** (alternating with any
+  input it queues, up to four follow-up rounds), so a handler's write is in the same frame's view.
+  A `live_only` handler runs no follow-up poll; call `Tx::request_poll()` if the view reads the
+  change. (`crates/rune/src/runtime.rs`, `crates/rune/src/el/tx.rs`)
+- **Scaling does not clip.** `El::live_scale` paints past the element's box; clip the unscaled
+  parent with `.clip_soft(r)` or `.clip_rounded(r)`. (`crates/rune/src/el.rs`,
+  `crates/rune/src/el/visuals/paint.rs`)
+- **Key routing has a fixed 13-step order.** A focused field with `on_submit` claims `Return`
+  before `default_button()`, `Escape` closes the topmost `on_escape` surface unless a modal is
+  above it, and `key_layer`/`on_key_preview` see a key before the focused control. Read
+  "Key routing" in `crates/rune/README.md` before adding a handler to a sheet.
+  (`crates/rune/README.md`)
+- **`El::test_id` is a second selector.** `.key` is retained identity; `test_id` is the automation
+  id on `ElementInfo` (and the web DOM), so a test can survive a key rename. (`el/a11y.rs`)
+- **Accessibility is built from the tree, not from wrappers.** Unlabelled layout wrappers are
+  omitted, an icon-only control needs `.label(..)` or `.help(..)`, and a test can read
+  `Runtime::accessibility_json()` or fire `accessibility_action(..)`. (`el/a11y.rs`,
+  `runtime/api/a11y.rs`)
+- **Borders take no layout width** unless `.border_layout()`; they paint inside the box.
+  (`crates/rune/README.md` → Layout rules, `el/visuals/paint.rs`)
+- **Native file dialogs need Rune's opt-in `native-file-dialog` feature and answer on a later
+  frame.** `Tx::save_file(options, on_answer)` delivers `Ok(Some(path))`, `Ok(None)` on cancel or
+  an error; ask after validation, fence the answer against a screen or wallet that moved on, and
+  treat the feature as desktop-only (mobile hosts have no path picker in this app).
+  (`crates/rune/src/file_dialog.rs`)
+- **Android needs an explicit `JNI_OnLoad` when the app also wants the `Application` context.**
+  `rune::android_main!` exports the host's loader, but a credential store that reads
+  `ndk-context` must install the `Application` first; `src/android_jni.rs` does that and then
+  calls `rune::__android::jni_on_load(vm, start)` itself. Android Keystore cannot hold
+  secp256k1 keys, so the vault stores a Keystore-wrapped AES ciphertext, not a raw key.
+  (`ANDROID.md`, `crates/rune/src/platform/android/host.rs`, `android-native-keyring-store`)
+
+## Pins
+
+- `rune`, `rune-kit` and every `[patch.crates-io]` entry share one git URL and one `rev` in
+  `Cargo.toml` — today `https://github.com/anomalyco/rune` at `5df9b6d`. Bump them together; never
+  mix revisions, a local checkout and the git pin, or two forks of a patch crate.
+- `../rune` is not this app's pin. If a local checkout is used for development, switch every entry
+  at once; the framework docs this file names are the Cargo checkout for the pinned rev until then.
+- After a bump run `rune check` and confirm Cargo prints no "Patch ... was not used" warning, then
+  re-run the gates and re-verify the **Finding Rune answers** table.
+- Never hand-edit `Cargo.lock`; never add private patches for Rune's forks.
+- `edition = "2024"`; keep `#![deny(unsafe_code)]` at the crate root.
+
+## 长任务与后台执行
+
+后台任务只在**结束时**回报一次，没有心跳：一个挂住的进程不会自己叫醒会话，而工具说明又明确
+要求“不要轮询、不要重复运行”。两条叠加的结果就是——挂死 = 永远没有事件。所以“能挂住”的命令
+不许直接丢后台，按下面做：
+
+- 新命令、新脚本第一次跑，先用最便宜的方式证明它真的在跑：`启动钱包界面.cmd` 用
+  `POLYGON_WALLET_DRY_RUN=1` 自检参数解析，构建用 `-List` / `--list-scenes` 这种会自己退出的
+  入口；参数或入口对不上，干跑立刻就露馅，而不是等半小时。第一次就全量后台、还只等完成通知，
+  是这次空转半小时的直接原因。
+- 后台命令必须有上限：总时限，或“超过 10 分钟没有新输出”就杀掉并以非 0 退出
+  （`Start-Job` + `Wait-Job -Timeout`、`Wait-Process -Timeout`，或一个看门狗循环）。这样完成
+  通知一定会来，最坏是一次明确的失败，而不是永久沉默。`-Watch` 这类本来就长期运行的模式只在
+  用户自己的窗口里跑，永远不后台。
+- 启动后 60–90 秒做一次存活检查（只看一次，不循环）：进程表里该有几条、日志尾部是否在长、
+  CPU 是否在动。进程数翻倍或日志不动就是卡住，立刻停掉并报证据。
+  ```sh
+  ps -eo pid,etime,stat,args | grep -E 'cargo|rustc|polygon-wallet' | grep -v grep | cut -c1-160
+  ```
+  ```powershell
+  Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'run\.ps1|cargo' } |
+      Select-Object ProcessId, ParentProcessId, Name
+  ```
+- 卡住时先停、再查：不要一边留着一堆进程一边继续改代码。
+## 并发与冲突
+
+工作区可能同时被另一个会话、编辑器或常驻的 `./dev.sh` 改动。**先查，再改**：只有真正冲突
+（同一处改动，或改完互相编译/测试不过）才暂停；同一文件的不同位置可以并行，但改前要重读最新内容，
+不要基于旧内容继续写，也不要覆盖对方的改动。
+
+先查的时机（任一出现就先查，不必然停）：
+
+- `git status` 里有自己没写过的改动，或自己刚写的文件内容、mtime 对不上。
+- 构建/测试报错指向没动过的文件，`cargo` 提示文件在编译期间被改，或 `./dev.sh` 在没人保存时
+  自己重启、重复重启。
+- 界面或 `--tree` 结果与自己刚改的代码不符（典型是另一个会话刚重建过）。
+
+怎么查（照抄即可，不用试探）：
+
+```sh
+# 一定加 cut：rustc / AppImage 的命令行有几百 KB，会把结果淹掉
+ps -eo pid,ppid,etime,stat,args | grep -E 'dev\.sh|cargo-watch|cargo (run|build|check|test)|rune dev|polygon-wallet' | grep -v grep | cut -c1-160
+git status --short && git diff --stat && git log --oneline -3
+stat -c '%y %n' src/*.rs src/ui/*.rs 2>/dev/null | sort -r | head
+```
+
+- 进程表里本项目的 `cargo-watch` 只该有一条，`polygon-wallet` 只该有一份；多出来的或
+  `etime` 很新且不是自己起的，就是并发。
+- Code Mode 里再调 `tools.automation.list()` 排除定时任务，并确认本会话没有后台 shell / 子代理
+  在写同一批文件。
+- `git diff --stat` 里出现自己没改的文件 = 有另一个写者，按下面的处置判断是否冲突。
+
+处置：
+
+- 先判断是否真的冲突：对方的改动与自己的不在同一行/同一函数，且改完仍能
+  `cargo check --all-targets && cargo test`，就可以继续。同一文件的不同段落（例如对方改文档、自己改代码，
+  或同一文件的两处）不算冲突；同一函数/同一段、互相依赖，或一方改动会让另一方的构建/测试失败，
+  才算冲突。
+- 继续时：先重读要改的区域（`git diff <file>` / 读文件），用精确的 `edit` 替换，不要用整文件
+  `write` 覆盖；改完立即编译/测试，出现对方留下的错误就停下确认。
+- 真冲突 → 停止编辑冲突处，把证据（pid、命令、`git status`、双方 diff）给用户，问等待、让出
+  还是合并。不要 `git checkout --`、`git reset --hard`、`git stash` 掉别人的改动，不要杀别人的
+  `dev.sh`。
+- 只是 `./dev.sh` 在重建 → 等进程表里这一轮 `cargo` / `polygon-wallet` 结束再验证截图，
+  不要同时开第二个窗口或再跑一次 `./dev.sh`。
+- 确认没有并发，或只是非冲突并发 → 继续编辑，完成并按 Git 一节提交，只暂存自己改的文件/hunk。
+
+## Git
+
+- 每次修改完代码都要提交到本地 git 仓库（`git add -A && git commit`），不要把改完的代码留在未提交状态。
+- 有并发会话时只 `git add <自己改的文件>`，不要 `git add -A` 把别人未完成的改动带进提交；
+  同一文件里混有别人未提交的改动时，用 `git add -p` 只暂存自己的 hunk，分不开就先等对方提交。
+
+## Don't
+
+- Don't put app code in the Rune checkout, and don't patch Rune crates inside this repo.
+- Don't commit `target/`, snapshots, videos or logs unless a doc links to them.
+- Don't write into `~/.cargo/git/checkouts/` (a Cargo cache), and don't claim a capability the
+  code has no path to.

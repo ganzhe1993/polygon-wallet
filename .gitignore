@@ -1,0 +1,10 @@
+/target
+*.png
+!docs/*.png
+!assets/*.png
+# Launcher icons are build input: a clone without them cannot make an APK.
+!android/res/**/*.png
+/data
+# Agent scratch notes, not product code.
+.workbuddy/
+.DS_Store

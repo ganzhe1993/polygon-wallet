@@ -1,0 +1,1884 @@
+//! Polygon Wallet — the Rune interface.
+//!
+//! A phone-shaped window (390×844, fixed) holding the wallet list, the wallet home, the create
+//! wizard, the send flow, the key backup flow and app settings. A wallet is one single-signature
+//! EOA; its key is sealed with the one app-wide password and stored in the operating system's key
+//! vault. Sending, revealing the key QR and writing a backup each ask for the password; the backup
+//! file is a standard Ethereum keystore JSON.
+//!
+//! This build is no longer a preview: it derives real secp256k1 keys, reads balances/nonce/fees
+//! from Polygon over JSON-RPC, signs EIP-1559 transfers and broadcasts them. `src/chain.rs` is
+//! the network/chain seam, `src/seal.rs` + `src/keys.rs` own the password envelope,
+//! `src/keystore.rs` is the only key store and `src/store.rs` keeps the public wallet records.
+//! See `docs/ui.md`.
+
+// Deny, not forbid: `android_jni` is the single module allowed to hold the raw JNI pointers
+// Android's Keystore-backed credential store needs. Every other module is safe code.
+#![deny(unsafe_code)]
+
+#[cfg(target_os = "android")]
+#[doc(hidden)]
+pub mod android_jni;
+mod app;
+mod backup;
+mod chain;
+mod evm;
+mod i18n;
+mod keys;
+mod keystore;
+mod model;
+mod prefs;
+mod seal;
+mod store;
+mod theme;
+mod ui;
+mod view;
+
+use app::{BackupStage, CreateStep, Phase, Screen, SendStage, State};
+use model::{Asset, SignPhase};
+use rune::{App, AppSpec, TextEdit, WindowOptions};
+use zeroize::Zeroizing;
+
+fn poll(state: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
+    state.tick(clock, tx)
+}
+
+/// The app entry point. The desktop binary calls it from `main`; on Android Rune's host calls
+/// it from `JNI_OnLoad` (see `android_jni`), so the same state and views run on both.
+pub fn start() {
+    // The window, taskbar and Dock icon. Rune decodes the PNG and hands it to every window it
+    // opens afterwards, so it has to happen before `run`. Mobile targets carry their own
+    // launcher/bundle icons, so the bytes are desktop-only.
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    rune::set_app_icon(include_bytes!("../assets/app-icon-512.png"))
+        .expect("the bundled app icon is a valid PNG");
+
+    // A desktop window opens tall enough for the band plus the fixed phone up front. The first
+    // content fit runs before the native window reports its chrome insets, and Wayland does not
+    // recentre a first fit, so opening at 844 and discovering the 36 pt band afterwards grows the
+    // window downwards — enough to push the bottom menu off a screen that only just fits the
+    // phone. Headless runs keep the bare phone so every scene stays 390 x 844.
+    let size = if rune::is_headless() {
+        (model::PHONE_W, model::PHONE_H)
+    } else {
+        (model::PHONE_W, model::PHONE_H + theme::metrics::TITLEBAR_H)
+    };
+    let spec = AppSpec::<State> {
+        scenes: SCENES,
+        poll: Some(poll),
+        ..AppSpec::new("Polygon Wallet", size, State::default, view::view)
+    };
+    App::new(spec)
+        .centered()
+        // The phone is 390 x 844 and never resizes. The desktop window adds our own titlebar
+        // band above it (`ui::titlebar`), and `.fit_content_height()` keeps the window exactly as
+        // tall as that band plus the phone. `controls(false)` keeps the system from drawing its
+        // own buttons over the band: there is no maximize button here, and no native titlebar
+        // for a double click to maximize.
+        .fit_content_height()
+        .titlebar(rune::Titlebar::new(theme::metrics::TITLEBAR_H).controls(false))
+        .window_options(WindowOptions {
+            resizable: false,
+            ..Default::default()
+        })
+        // The public cache and the preferences are written as they change; this lets the last
+        // queued write finish before the process goes away.
+        .on_close(|state, _tx| state.flush_persist())
+        .run();
+}
+
+// ------------------------------------------------------------------- scenes
+
+/// Every screen and every state a screenshot should cover, with no network and no real vault.
+const SCENES: &[(&str, fn(&mut State))] = &[
+    ("list", scene_list),
+    ("list-empty", scene_list_empty),
+    ("create-name", scene_create_name),
+    ("create-password", scene_create_password),
+    ("create-vault", scene_create_vault),
+    ("create-progress", scene_create_progress),
+    ("create-done", scene_create_done),
+    ("home", scene_home),
+    ("home-activity", scene_home_activity),
+    ("history", scene_history),
+    ("history-empty", scene_history_empty),
+    ("history-end", scene_history_end),
+    ("history-error", scene_history_error),
+    ("receive", scene_receive),
+    ("send", scene_send),
+    ("send-review", scene_send_review),
+    ("send-signing", scene_send_signing),
+    ("send-sent", scene_send_sent),
+    ("send-error", scene_send_error),
+    ("home-rename", scene_home_rename),
+    ("home-remove", scene_home_remove),
+    ("backup-warning", scene_backup_warning),
+    ("backup-options", scene_backup_options),
+    ("backup-qr", scene_backup_qr),
+    ("backup-qr-gate", scene_backup_qr_gate),
+    ("backup-file", scene_backup_file),
+    ("backup-saved", scene_backup_saved),
+    ("backup-ru", scene_backup_ru),
+    ("backup-hi", scene_backup_hi),
+    ("settings-app", scene_settings_app),
+    ("password-set", scene_password_set),
+    ("password-change", scene_password_change),
+    ("password-ru", scene_password_ru),
+    ("password-hi", scene_password_hi),
+    ("zh-cn", scene_locale_zh_cn),
+    ("ru", scene_locale_ru),
+    ("hi", scene_locale_hi),
+];
+
+/// A neutral account for headless scenes. It has no key, no balance and no history; it only
+/// gives the layout a wallet to draw. Scenes are never saved to the store.
+const SCENE_WALLET: &str = "0x0000000000000000000000000000000000000001";
+const SCENE_RECIPIENT: &str = "0x0000000000000000000000000000000000000002";
+const SCENE_TX_HASH: &str = "0x0000000000000000000000000000000000000000000000000000000000000000";
+
+fn scene_wallets(s: &mut State) {
+    s.is_scene = true;
+    s.password_set = true;
+    s.wallets = vec![model::Wallet {
+        address: SCENE_WALLET.into(),
+        name: "Wallet".into(),
+        created_at: s.now,
+        balances: [0; 3],
+        transfers: Vec::new(),
+    }];
+}
+
+fn scene_list(s: &mut State) {
+    scene_wallets(s);
+}
+
+fn scene_list_empty(s: &mut State) {
+    s.is_scene = true;
+    s.password_set = true;
+    s.wallets.clear();
+}
+
+fn scene_create_name(s: &mut State) {
+    s.is_scene = true;
+    s.start_create();
+    s.create.name = TextEdit::new("Wallet");
+}
+
+fn scene_create_password(s: &mut State) {
+    scene_create_name(s);
+    s.create.step = CreateStep::Password;
+    s.create.password = TextEdit::new("correct horse battery");
+    s.create.confirm = TextEdit::new("correct horse battery");
+}
+
+fn scene_create_vault(s: &mut State) {
+    scene_create_name(s);
+    s.create.step = CreateStep::Vault;
+}
+
+fn scene_create_progress(s: &mut State) {
+    scene_create_name(s);
+    s.create.step = CreateStep::Progress;
+    s.create.phases = [Phase::Done, Phase::Active];
+}
+
+fn scene_create_done(s: &mut State) {
+    scene_create_name(s);
+    s.create.step = CreateStep::Done;
+}
+
+fn scene_home(s: &mut State) {
+    // Scenes are offline and deterministic: select the wallet directly instead of going through
+    // `open_wallet`, which starts a live refresh.
+    scene_wallets(s);
+    s.selected = Some(0);
+    s.screen = Screen::Home;
+}
+
+fn scene_history_empty(s: &mut State) {
+    scene_wallets(s);
+    s.selected = Some(0);
+    s.activity_loaded = true;
+    s.open_history();
+}
+
+fn scene_history_end(s: &mut State) {
+    scene_history(s);
+    s.history.done = true;
+    s.history.cursor = None;
+}
+
+fn scene_history_error(s: &mut State) {
+    scene_history(s);
+    s.history.loading = false;
+    s.history.failed = true;
+}
+
+fn scene_receive(s: &mut State) {
+    scene_home(s);
+    s.open_receive();
+}
+
+fn scene_transfers(s: &mut State, count: usize) {
+    let now = s.now;
+    // Older than the wallet, so the relative labels show hours and days rather than all "now".
+    s.wallets[0].created_at = now - 30 * 24 * 3_600_000;
+    s.wallets[0].transfers = (0..count)
+        .map(|i| {
+            let asset = match i % 3 {
+                0 => Asset::Pol,
+                1 => Asset::Usdt,
+                _ => Asset::Usdc,
+            };
+            model::Transfer {
+                hash: format!("0x{:064x}", i + 1),
+                counterparty: format!("0x{:040x}", 0x1000 + i),
+                asset,
+                amount: (i as u128 + 1) * 10u128.pow(asset.decimals() as u32),
+                at: now - i as i64 * 3_600_000,
+                incoming: i % 2 == 0,
+            }
+        })
+        .collect();
+}
+
+fn scene_home_activity(s: &mut State) {
+    scene_home(s);
+    scene_transfers(s, 6);
+    s.activity_loaded = true;
+    s.activity_cursor = Some(crate::chain::ActivityCursor {
+        transactions: Some("scene".into()),
+        token_transfers: None,
+    });
+}
+
+fn scene_history(s: &mut State) {
+    scene_wallets(s);
+    scene_transfers(s, 12);
+    s.selected = Some(0);
+    // A scene never touches the network: mark the first page as already read and give it a
+    // cursor so the snapshot shows the ordinary "Load more" state.
+    s.activity_loaded = true;
+    s.activity_cursor = Some(crate::chain::ActivityCursor {
+        transactions: Some("scene".into()),
+        token_transfers: None,
+    });
+    s.open_history();
+}
+
+fn scene_send(s: &mut State) {
+    scene_home(s);
+    s.open_send();
+    s.send.asset = Asset::Usdc;
+    s.send.to = TextEdit::new(SCENE_RECIPIENT);
+}
+
+fn scene_send_review(s: &mut State) {
+    scene_send(s);
+    // 1 250.5 USDC in the active locale's separators, so the ru scene parses it too.
+    s.send.amount = TextEdit::new(model::format_amount(1_250_500_000, 6, 2));
+    s.send.stage = SendStage::Review;
+    // A scene fixture, not a real password: the review screen shows the field filled and the
+    // Sign button enabled, which is the state worth looking at.
+    s.send.password = TextEdit::new("correct horse battery");
+}
+
+fn scene_send_signing(s: &mut State) {
+    scene_send_review(s);
+    s.send.stage = SendStage::Signing;
+    s.send.phase = SignPhase::Broadcast;
+}
+
+fn scene_send_sent(s: &mut State) {
+    scene_send_review(s);
+    s.send.stage = SendStage::Sent;
+    s.send.hash = SCENE_TX_HASH.to_string();
+    // A placeholder hash has no receipt; do not claim a confirmation the chain never sent.
+    s.send.confirmed = None;
+}
+
+fn scene_send_error(s: &mut State) {
+    scene_send_review(s);
+    s.send.stage = SendStage::Failed(model::SendFailure::Broadcast);
+    s.send.phase = SignPhase::Broadcast;
+}
+
+fn scene_home_rename(s: &mut State) {
+    scene_home(s);
+    s.begin_rename();
+}
+
+fn scene_home_remove(s: &mut State) {
+    scene_home(s);
+    s.wallet_detail.removing = true;
+}
+
+/// A neutral private key for the backup scenes. It is not a vault key: the fixture writes it
+/// straight into the screen state, exactly like a sent hash, so a headless run never reads the
+/// developer's real vault.
+const SCENE_BACKUP_KEY: &str = "0x1111111111111111111111111111111111111111111111111111111111111111";
+
+fn scene_backup_warning(s: &mut State) {
+    scene_home(s);
+    s.open_backup();
+}
+
+fn scene_backup_options(s: &mut State) {
+    scene_backup_warning(s);
+    s.backup_proceed();
+}
+
+fn scene_backup_qr_gate(s: &mut State) {
+    scene_backup_options(s);
+    s.backup.stage = BackupStage::Qr;
+}
+
+fn scene_backup_qr(s: &mut State) {
+    scene_backup_qr_gate(s);
+    s.backup.secret = Some(Zeroizing::new(SCENE_BACKUP_KEY.to_string()));
+}
+
+fn scene_backup_file(s: &mut State) {
+    scene_backup_options(s);
+    s.backup_open_file();
+    s.backup.password = TextEdit::new("correct horse battery");
+}
+
+fn scene_backup_saved(s: &mut State) {
+    scene_backup_file(s);
+    s.backup.saved_path = Some(format!(
+        "/home/user/Downloads/polygon-wallet-{}.json",
+        SCENE_WALLET
+    ));
+}
+
+fn scene_backup_ru(s: &mut State) {
+    let locale = i18n::index_of("ru").unwrap();
+    i18n::set_locale(locale);
+    s.locale = locale;
+    scene_backup_warning(s);
+}
+
+fn scene_backup_hi(s: &mut State) {
+    let locale = i18n::index_of("hi").unwrap();
+    i18n::set_locale(locale);
+    s.locale = locale;
+    scene_backup_file(s);
+}
+
+fn scene_settings_app(s: &mut State) {
+    s.is_scene = true;
+    s.password_set = true;
+    s.open_app_settings();
+}
+
+fn scene_password_set(s: &mut State) {
+    scene_wallets(s);
+    s.password_set = false;
+    s.open_password_setup();
+    s.password_form.new = TextEdit::new("correct horse battery");
+    s.password_form.confirm = TextEdit::new("correct horse battery");
+}
+
+fn scene_password_change(s: &mut State) {
+    scene_wallets(s);
+    s.open_password_change();
+    s.password_form.old = TextEdit::new("correct horse battery");
+    s.password_form.new = TextEdit::new("a longer password");
+    s.password_form.confirm = TextEdit::new("a longer password");
+}
+
+fn scene_password_ru(s: &mut State) {
+    let locale = i18n::index_of("ru").unwrap();
+    i18n::set_locale(locale);
+    s.locale = locale;
+    scene_password_set(s);
+}
+
+fn scene_password_hi(s: &mut State) {
+    let locale = i18n::index_of("hi").unwrap();
+    i18n::set_locale(locale);
+    s.locale = locale;
+    scene_password_set(s);
+}
+
+fn scene_locale_zh_cn(s: &mut State) {
+    let locale = i18n::index_of("zh-CN").unwrap();
+    i18n::set_locale(locale);
+    s.locale = locale;
+    scene_home(s);
+}
+
+fn scene_locale_ru(s: &mut State) {
+    let locale = i18n::index_of("ru").unwrap();
+    i18n::set_locale(locale);
+    s.locale = locale;
+    scene_send(s);
+}
+
+fn scene_locale_hi(s: &mut State) {
+    let locale = i18n::index_of("hi").unwrap();
+    i18n::set_locale(locale);
+    s.locale = locale;
+    scene_home(s);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::Screen;
+    use crate::keystore::Vault as _;
+    use rune::{Env, Runtime};
+
+    const TEST_APP_PASSWORD: &str = "correct horse battery";
+
+    /// Puts a master and a sealed wallet key into the in-memory vault. The password every test
+    /// types on the send/backup screens is TEST_APP_PASSWORD.
+    fn install_key(vault: &crate::keystore::MemoryVault, address: &str, key: [u8; 32]) {
+        let master = [0x77u8; 32];
+        vault
+            .store(
+                crate::keystore::MASTER_ACCOUNT,
+                &crate::seal::seal_master(&master, TEST_APP_PASSWORD).unwrap(),
+            )
+            .unwrap();
+        vault
+            .store(
+                address,
+                &crate::seal::seal_wallet(&master, address, &key).unwrap(),
+            )
+            .unwrap();
+    }
+
+    /// Steps frames until the send worker leaves the signing stage (Argon2id is slow in a
+    /// debug build, so a fixed number of frames is not enough).
+    fn wait_send(rt: &mut Runtime<State>) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        while rt.state.send.stage == SendStage::Signing && std::time::Instant::now() < deadline {
+            rt.frame(1.0 / 60.0);
+        }
+        rt.settle_all();
+    }
+
+    /// Steps frames until the create worker lands the wallet.
+    fn wait_create(rt: &mut Runtime<State>) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while rt.state.create.created.is_none() && std::time::Instant::now() < deadline {
+            rt.frame(1.0 / 60.0);
+        }
+        rt.settle_all();
+    }
+
+    fn rt(state: State) -> Runtime<State> {
+        let env = Env {
+            system_dark: true,
+            scale: 2.0,
+        };
+        let mut rt = Runtime::new(state, view::view, (model::PHONE_W, model::PHONE_H), env);
+        // The headless runtime does not know about `AppSpec::poll`; attach it so timers and the
+        // signing sequence run exactly as they do in the window.
+        rt.poll = Some(poll);
+        rt.frame(0.0);
+        rt.settle_all();
+        rt
+    }
+
+    /// Redraws after a direct `rt.state` change: the runtime only repaints when it is told to.
+    fn settle(rt: &mut Runtime<State>) {
+        rt.invalidate();
+        rt.frame(0.0);
+        rt.settle_all();
+    }
+
+    /// Runs the clock forward, for transitions that are timed rather than sprung.
+    fn advance(rt: &mut Runtime<State>, seconds: f64) {
+        let steps = (seconds * 60.0).round() as usize;
+        for _ in 0..steps {
+            rt.frame(1.0 / 60.0);
+        }
+        rt.settle_all();
+    }
+
+    /// Focuses the field named `key` and types `text` into it. `paste` queues the edit, so the
+    /// text only reaches the `TextEdit` on the next frame.
+    fn type_into(rt: &mut Runtime<State>, key: &str, text: &str) {
+        tap(rt, key);
+        rt.paste(text);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+    }
+
+    /// Presses and releases at `key`'s centre. Motion is settled first, so the layout position
+    /// `find` returns is also where the element is drawn and picked.
+    fn tap(rt: &mut Runtime<State>, key: &str) {
+        rt.settle_all();
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no element {key}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+    }
+
+    #[test]
+    fn every_wallet_card_stays_within_the_phone() {
+        let _locale = i18n::test_guard();
+        let rt = rt(State::with_fixtures());
+        assert_eq!(
+            rt.state.wallets.len(),
+            1,
+            "the fixture is one neutral account"
+        );
+        for (index, wallet) in rt.state.wallets.iter().enumerate() {
+            let rect = rt
+                .presented(&format!("wallet/{}", wallet.address))
+                .expect("a wallet card")
+                .0;
+            assert!(rect[2] > 200.0, "card {} is {} wide", index, rect[2]);
+            assert!(rect[0] >= 0.0 && rect[0] + rect[2] <= model::PHONE_W + 0.5);
+        }
+        assert!(
+            rt.presented("badge/testnet").is_none(),
+            "no testnet badge in a mainnet-only build"
+        );
+        assert!(
+            rt.presented("list/restore").is_none(),
+            "there is no backup package to restore"
+        );
+    }
+
+    #[test]
+    fn a_fresh_app_starts_with_an_empty_wallet_list() {
+        let _locale = i18n::test_guard();
+        let rt = rt(State::default());
+        assert!(
+            rt.state.wallets.is_empty(),
+            "a fresh app ships with no wallets"
+        );
+        assert!(
+            rt.presented("list/count").is_none(),
+            "an empty list has no count note"
+        );
+        assert!(
+            rt.presented("list/new").is_some(),
+            "the empty list still offers New"
+        );
+    }
+
+    #[test]
+    fn the_desktop_titlebar_sits_above_the_fixed_phone_frame() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        let band = theme::metrics::TITLEBAR_H;
+        rt.set_viewport((model::PHONE_W, model::PHONE_H + band), 2.0);
+        settle(&mut rt);
+
+        // The opening content fit runs before the native window reports chrome insets. The
+        // window height alone must already reserve the band, or the fit adds it below the
+        // centred phone and the bottom menu can leave the screen.
+        let bar = rt
+            .presented("window/titlebar")
+            .expect("the titlebar band before insets")
+            .0;
+        assert_eq!(bar[3], band, "the band is one titlebar tall");
+        assert_eq!(bar[1], 0.0, "the band starts at the window top: {bar:?}");
+        let phone = rt.presented("phone").expect("the phone frame").0;
+        assert_eq!(phone[1], band, "the phone starts below the band: {phone:?}");
+        assert_eq!(phone[3], model::PHONE_H, "the phone keeps its fixed height");
+
+        // Once the controls report their insets the layout is unchanged.
+        let mut insets = rune::ChromeInsets::default();
+        insets.height = band;
+        rt.set_chrome_insets(insets);
+        settle(&mut rt);
+        assert_eq!(
+            rt.presented("phone").expect("the phone frame").0,
+            phone,
+            "insets keep the frame"
+        );
+
+        assert!(rt.presented("window/minimize").is_some(), "minimize stays");
+        assert!(rt.presented("window/close").is_some(), "close stays");
+        assert!(
+            rt.presented("window/maximize").is_none(),
+            "a fixed phone has no maximize button"
+        );
+    }
+
+    #[test]
+    fn the_new_action_hugs_the_right_edge_of_the_note() {
+        let _locale = i18n::test_guard();
+        let rt = rt(State::with_fixtures());
+        let actions = rt.presented("list/actions").expect("actions row").0;
+        let note = rt.presented("list/count").expect("wallet count note").0;
+        let new = rt.presented("list/new").expect("new wallet button").0;
+
+        assert!(
+            new[2] < 120.0,
+            "the action hugs its label, not half the phone: {new:?}"
+        );
+        assert!(
+            (new[0] + new[2] - (actions[0] + actions[2])).abs() < 1.0,
+            "the action ends at the row's right edge: {new:?} vs {actions:?}"
+        );
+        assert!(
+            note[0] < new[0],
+            "the note is to the left of the action: {note:?} vs {new:?}"
+        );
+        assert!(
+            (note[1] + note[3] / 2.0 - (new[1] + new[3] / 2.0)).abs() < 2.0,
+            "the note and the action share one line: {note:?} vs {new:?}"
+        );
+    }
+
+    #[test]
+    fn the_empty_list_keeps_the_action_on_the_right_without_a_note() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_list_empty(&mut rt.state);
+        settle(&mut rt);
+        assert!(
+            rt.presented("list/count").is_none(),
+            "no wallets, no count note"
+        );
+        let actions = rt.presented("list/actions").expect("actions row").0;
+        let new = rt.presented("list/new").expect("new wallet button").0;
+        assert!(
+            (new[0] + new[2] - (actions[0] + actions[2])).abs() < 1.0,
+            "the empty list still right-aligns the action: {new:?} vs {actions:?}"
+        );
+    }
+
+    #[test]
+    fn the_entry_action_sits_above_the_wallet_cards() {
+        let _locale = i18n::test_guard();
+        let rt = rt(State::with_fixtures());
+        let actions = rt.presented("list/actions").expect("actions row").0;
+        let first = rt
+            .presented(&format!("wallet/{}", rt.state.wallets[0].address))
+            .expect("first wallet card")
+            .0;
+        assert!(
+            actions[1] + actions[3] <= first[1] + 0.5,
+            "new must be the first row: {actions:?} vs {first:?}"
+        );
+    }
+
+    #[test]
+    fn tapping_the_active_menu_entry_raises_that_page_to_the_top() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_settings_app(&mut rt.state);
+        // The settings page is short on a full phone; a shorter viewport makes the same page
+        // scroll, which is the state this test needs.
+        rt.set_viewport((model::PHONE_W, 500.0), 2.0);
+        settle(&mut rt);
+        let about_top = rt.presented("as/about").expect("about card").0[1];
+
+        // Scroll the settings page down, then tap its own bottom entry.
+        for _ in 0..12 {
+            rt.wheel(model::PHONE_W / 2.0, 400.0, -200.0);
+            rt.frame(1.0 / 60.0);
+        }
+        for _ in 0..30 {
+            if !rt.frame(1.0 / 60.0) {
+                break;
+            }
+        }
+        rt.settle_all();
+        rt.frame(0.0);
+        let scrolled = rt.presented("as/about").expect("about card").0[1];
+        assert!(
+            scrolled < about_top - 20.0,
+            "the settings page really scrolled: {scrolled} vs {about_top}"
+        );
+
+        tap(&mut rt, "menu/settings");
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+        rt.settle_all();
+        rt.frame(0.0);
+
+        assert_eq!(
+            rt.state.screen,
+            Screen::AppSettings,
+            "the active menu keeps its page"
+        );
+        let again = rt.presented("as/about").expect("about card").0[1];
+        assert!(
+            (again - about_top).abs() < 2.0,
+            "tapping the active entry raises the page: {again} vs {about_top}"
+        );
+    }
+
+    #[test]
+    fn tapping_a_card_opens_that_wallet_without_asking_for_anything() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        let address = rt.state.wallets[0].address.clone();
+        tap(&mut rt, &format!("wallet/{address}"));
+        assert_eq!(rt.state.screen, Screen::Home);
+        assert_eq!(rt.state.selected, Some(0));
+        assert_eq!(rt.state.wallet().map(|w| w.name.as_str()), Some("Test"));
+        assert!(
+            rt.presented("unlock/submit").is_none(),
+            "no password gate exists on the way in"
+        );
+    }
+
+    #[test]
+    fn the_wallet_entries_return_to_the_wallet_list() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_home(&mut rt.state);
+        settle(&mut rt);
+
+        assert!(rt.find("subnav").is_none(), "顶部导航已删除");
+
+        tap(&mut rt, "menu/wallet");
+        assert_eq!(
+            rt.state.screen,
+            Screen::List,
+            "底部「钱包」回到钱包列表首页"
+        );
+        assert_eq!(rt.state.selected, Some(0), "保留当前钱包");
+    }
+
+    #[test]
+    fn the_wallet_detail_keeps_the_address_on_the_receive_page() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        tap(&mut rt, "menu/settings");
+        settle(&mut rt);
+        assert!(rt.find("subnav").is_none(), "顶部导航已删除");
+        tap(&mut rt, "menu/wallet");
+
+        let address = rt.state.wallets[0].address.clone();
+        tap(&mut rt, &format!("wallet/{address}"));
+        settle(&mut rt);
+        assert_eq!(rt.state.screen, Screen::Home);
+        assert!(
+            rt.presented("home/address-card").is_none(),
+            "the account address lives on the receive page, not the detail page"
+        );
+        assert!(rt.find("home/balance").is_some(), "余额卡是详情页的第一张卡");
+        tap(&mut rt, "home/receive");
+        settle(&mut rt);
+        assert_eq!(rt.state.screen, Screen::Receive);
+        assert!(rt.find("receive/address/text").is_some());
+        assert!(
+            rt.find("home/keys").is_none(),
+            "there is no owner list or threshold to show"
+        );
+        assert!(
+            rt.presented("home/backup-cloud").is_none(),
+            "there is no cloud backup action"
+        );
+    }
+
+    #[test]
+    fn the_send_page_has_a_back_button_instead_of_a_tab() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_send(&mut rt.state);
+        settle(&mut rt);
+        assert!(rt.find("subnav").is_none(), "顶部导航已删除");
+        assert!(rt.presented("header/back").is_some(), "转账页有返回按钮");
+
+        tap(&mut rt, "header/back");
+        assert_eq!(rt.state.screen, Screen::Home, "返回到钱包主页");
+        assert!(rt.state.send.to.text.is_empty(), "返回时转账表单已重置");
+    }
+
+    #[test]
+    fn viewing_the_wallet_and_receive_needs_no_confirmation() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        let address = rt.state.wallets[0].address.clone();
+        tap(&mut rt, &format!("wallet/{address}"));
+        assert_eq!(rt.state.screen, Screen::Home);
+        tap(&mut rt, "home/receive");
+        assert_eq!(rt.state.screen, Screen::Receive);
+        assert!(
+            rt.presented("receive/sheet").is_none(),
+            "收款是页面，不是弹框"
+        );
+        tap(&mut rt, "header/back");
+        assert_eq!(rt.state.screen, Screen::Home);
+    }
+
+    #[test]
+    fn the_create_wizard_walks_name_then_the_key_vault() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        tap(&mut rt, "list/new");
+        assert_eq!(rt.state.screen, Screen::Create);
+        assert_eq!(rt.state.create.step, CreateStep::Name);
+
+        // An empty name does not move on.
+        tap(&mut rt, "create/next");
+        assert_eq!(rt.state.create.step, CreateStep::Name);
+        assert_eq!(rt.state.create.error, Some("create.name_required"));
+
+        type_into(&mut rt, "create/name", "Ops");
+        tap(&mut rt, "create/next");
+        assert_eq!(rt.state.create.step, CreateStep::Password);
+        type_into(&mut rt, "create/password", TEST_APP_PASSWORD);
+        type_into(&mut rt, "create/password-confirm", TEST_APP_PASSWORD);
+        tap(&mut rt, "create/next");
+        assert_eq!(rt.state.create.step, CreateStep::Vault);
+        settle(&mut rt);
+        assert!(
+            rt.presented("create/next").is_some(),
+            "the vault step has its create action"
+        );
+
+        tap(&mut rt, "create/next");
+        assert_eq!(rt.state.create.step, CreateStep::Progress);
+        wait_create(&mut rt);
+        tap(&mut rt, "create/next");
+        assert_eq!(rt.state.create.step, CreateStep::Done);
+        assert_eq!(rt.state.wallets[0].name, "Ops");
+    }
+
+    #[test]
+    fn a_created_wallet_lands_first_and_opens() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        rt.state.start_create();
+        rt.state.create.name = TextEdit::new("Ops");
+        rt.state.create.password = TextEdit::new(TEST_APP_PASSWORD);
+        rt.state.create.confirm = TextEdit::new(TEST_APP_PASSWORD);
+        rt.state.create.step = CreateStep::Vault;
+        rt.frame(0.0);
+        tap(&mut rt, "create/next");
+        assert_eq!(rt.state.create.step, CreateStep::Progress);
+        wait_create(&mut rt);
+        tap(&mut rt, "create/next");
+        assert_eq!(rt.state.create.step, CreateStep::Done);
+        assert_eq!(rt.state.wallets[0].name, "Ops");
+        tap(&mut rt, "create/open");
+        assert_eq!(rt.state.screen, Screen::Home);
+        assert_eq!(rt.state.wallet().map(|w| w.name.as_str()), Some("Ops"));
+    }
+
+    #[test]
+    fn the_send_flow_needs_a_valid_address_and_a_balance() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_send(&mut rt.state);
+        rt.state.send.to = TextEdit::new("0xnot-an-address");
+        settle(&mut rt);
+        assert_eq!(rt.state.send_problem(), Some("send.err_address"));
+        let review = rt
+            .presented("send/review")
+            .expect("the review button is mounted");
+        assert!(review.1 > 0.0);
+        tap(&mut rt, "send/review");
+        assert_eq!(rt.state.send.stage, SendStage::Compose);
+
+        rt.state.wallet_mut().unwrap().balances =
+            [100_000_000_000_000_000_000, 45_000_000_000, 21_300_500_000];
+        rt.state.send.to = TextEdit::new(State::TEST_RECIPIENT);
+        rt.state.send.amount = TextEdit::new("999999");
+        settle(&mut rt);
+        assert_eq!(rt.state.send_problem(), Some("send.err_amount"));
+
+        rt.state.send.amount = TextEdit::new("1250.50");
+        settle(&mut rt);
+        assert_eq!(rt.state.send_problem(), None);
+        tap(&mut rt, "send/review");
+        assert_eq!(rt.state.send.stage, SendStage::Review);
+    }
+
+    #[test]
+    fn a_send_without_a_key_stops_before_broadcast() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        state.chain = std::sync::Arc::new(crate::chain::FakeChain {
+            snapshot: crate::chain::Snapshot {
+                balances: [1_000_000_000_000_000_000, 0, 2_000_000_000],
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let mut rt = rt(state);
+        scene_send_review(&mut rt.state);
+        rt.frame(0.0);
+        tap(&mut rt, "send/sign");
+        assert_eq!(rt.state.send.stage, SendStage::Signing);
+
+        // The fixture has no app password (no master) in the test vault, so signing cannot
+        // start and nothing is ever broadcast.
+        wait_send(&mut rt);
+        assert_eq!(
+            rt.state.send.stage,
+            SendStage::Failed(model::SendFailure::Locked)
+        );
+        assert!(
+            rt.presented("send/sign").is_none(),
+            "no button pretends the transfer is ready"
+        );
+    }
+
+    #[test]
+    fn a_signed_send_reaches_sent_with_a_fake_chain() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        state.open_wallet(0);
+        let address = state.wallet().unwrap().address.clone();
+        let vault = crate::keystore::memory();
+        install_key(&vault, &address, {
+            let mut key = [0u8; 32];
+            key[31] = 7;
+            key
+        });
+        state.vault = Some(vault);
+        // A funded test double: the fixture wallet itself stays at zero.
+        state.chain = std::sync::Arc::new(crate::chain::FakeChain {
+            snapshot: crate::chain::Snapshot {
+                balances: [1_000_000_000_000_000_000, 0, 2_000_000_000],
+                nonce: 3,
+                fees: crate::chain::Fees {
+                    base_fee: 30_000_000_000,
+                    priority_fee: 30_000_000_000,
+                    gas_price: 30_000_000_000,
+                },
+            },
+            ..Default::default()
+        });
+        scene_send_review(&mut state);
+        let mut rt = rt(state);
+        tap(&mut rt, "send/sign");
+        assert_eq!(rt.state.send.stage, SendStage::Signing);
+        wait_send(&mut rt);
+        assert_eq!(rt.state.send.stage, SendStage::Sent);
+        assert!(rt.state.send.hash.starts_with("0x"));
+        assert_eq!(rt.state.send.confirmed, Some(true));
+        assert!(rt.presented("send/explorer").is_some());
+        assert!(
+            rt.state
+                .wallet()
+                .unwrap()
+                .transfers
+                .iter()
+                .any(|transfer| transfer.hash == rt.state.send.hash),
+            "a confirmed transfer stays in the local preview"
+        );
+    }
+
+    #[test]
+    fn an_untouched_send_form_does_not_open_with_an_error() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        state.open_send();
+        assert_eq!(
+            state.send_hint(),
+            None,
+            "the empty compose form stays quiet"
+        );
+        // Review is still gated, and the hint appears once the form has input.
+        assert_eq!(state.send_problem(), Some("send.err_address"));
+        state.send.to = TextEdit::new(State::TEST_RECIPIENT);
+        assert_eq!(state.send_hint(), Some("send.err_amount"));
+    }
+
+    #[test]
+    fn a_reverted_transfer_is_not_kept_as_activity() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        let address = state.wallets[0].address.clone();
+        let vault = crate::keystore::memory();
+        install_key(&vault, &address, {
+            let mut key = [0u8; 32];
+            key[31] = 11;
+            key
+        });
+        state.vault = Some(vault);
+        state.chain = std::sync::Arc::new(crate::chain::FakeChain {
+            snapshot: crate::chain::Snapshot {
+                // 2 POL, so 1 POL plus the fee fits and the revert is not a balance failure.
+                balances: [2_000_000_000_000_000_000, 0, 0],
+                nonce: 0,
+                fees: crate::chain::Fees {
+                    base_fee: 30_000_000_000,
+                    priority_fee: 30_000_000_000,
+                    gas_price: 30_000_000_000,
+                },
+            },
+            receipt: Some(false),
+            ..Default::default()
+        });
+        state.open_wallet(0);
+        state.open_send();
+        state.send.to = TextEdit::new(State::TEST_RECIPIENT);
+        state.send.amount = TextEdit::new("1");
+        state.send.stage = SendStage::Review;
+        state.send.password = TextEdit::new(TEST_APP_PASSWORD);
+        let mut rt = rt(state);
+        tap(&mut rt, "send/sign");
+        wait_send(&mut rt);
+        assert_eq!(
+            rt.state.send.stage,
+            SendStage::Failed(model::SendFailure::Reverted)
+        );
+        assert!(
+            rt.state.wallet().unwrap().transfers.is_empty(),
+            "a reverted transfer moved no funds and must not appear as activity"
+        );
+    }
+
+    #[test]
+    fn a_sent_transfer_can_be_rechecked_for_its_receipt() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        state.selected = Some(0);
+        state.screen = Screen::Send;
+        state.send.stage = SendStage::Sent;
+        state.send.hash =
+            "0x2222222222222222222222222222222222222222222222222222222222222222".into();
+        // The fake chain answers with a successful receipt; the bounded send worker has already
+        // given up, so only the read-only recheck can land it.
+        let mut rt = rt(state);
+        settle(&mut rt);
+        assert!(
+            rt.presented("send/check").is_some(),
+            "a pending send offers a recheck"
+        );
+        tap(&mut rt, "send/check");
+        advance(&mut rt, 1.0);
+        assert_eq!(rt.state.send.confirmed, Some(true));
+        settle(&mut rt);
+        assert!(
+            rt.presented("send/check").is_none(),
+            "a confirmed send hides the recheck"
+        );
+    }
+
+    /// A review-stage token send whose POL balance covers the estimated gas but not the fixed
+    /// fallback, so the test proves which number the worker reserved.
+    fn tight_gas_send(gas_estimate: Option<u64>, estimate_fails: bool) -> State {
+        let mut state = State::with_fixtures();
+        let address = state.wallets[0].address.clone();
+        let vault = crate::keystore::memory();
+        install_key(&vault, &address, {
+            let mut key = [0u8; 32];
+            key[31] = 9;
+            key
+        });
+        state.vault = Some(vault);
+        state.chain = std::sync::Arc::new(crate::chain::FakeChain {
+            snapshot: crate::chain::Snapshot {
+                // 0.003 POL: enough for the 30,000 estimate, not for the 65,000 fallback.
+                balances: [3_000_000_000_000_000, 0, 1_000_000],
+                nonce: 0,
+                fees: crate::chain::Fees {
+                    base_fee: 30_000_000_000,
+                    priority_fee: 30_000_000_000,
+                    gas_price: 30_000_000_000,
+                },
+            },
+            gas_estimate,
+            estimate_fails,
+            ..Default::default()
+        });
+        state.open_wallet(0);
+        state.open_send();
+        state.send.asset = Asset::Usdc;
+        state.send.to = TextEdit::new(State::TEST_RECIPIENT);
+        state.send.amount = TextEdit::new("1");
+        state.send.stage = SendStage::Review;
+        state.send.password = TextEdit::new(TEST_APP_PASSWORD);
+        state
+    }
+
+    #[test]
+    fn a_send_reserves_the_chain_gas_estimate() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(tight_gas_send(Some(30_000), false));
+        tap(&mut rt, "send/sign");
+        wait_send(&mut rt);
+        assert_eq!(rt.state.send.stage, SendStage::Sent);
+        assert_eq!(rt.state.send.confirmed, Some(true));
+    }
+
+    #[test]
+    fn a_send_falls_back_when_the_gas_estimate_fails() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(tight_gas_send(None, true));
+        tap(&mut rt, "send/sign");
+        wait_send(&mut rt);
+        assert_eq!(
+            rt.state.send.stage,
+            SendStage::Failed(model::SendFailure::Balance),
+            "the 65,000 fallback no longer fits the POL balance"
+        );
+    }
+
+    #[test]
+    fn the_language_picker_is_a_three_column_grid() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        rt.state.set_locale(0);
+        scene_settings_app(&mut rt.state);
+        settle(&mut rt);
+        let count = crate::i18n::NATIVE_NAMES.len();
+        assert_eq!(count, 9, "nine catalogs fill three rows of three");
+        let rects: Vec<[f32; 4]> = (0..count)
+            .map(|index| {
+                rt.presented(&format!("as/lang/{index}"))
+                    .unwrap_or_else(|| panic!("no cell for language {index}"))
+                    .0
+            })
+            .collect();
+        for (index, rect) in rects.iter().enumerate() {
+            assert!(
+                rect[0] >= 0.0 && rect[0] + rect[2] <= model::PHONE_W + 0.5,
+                "cell {index} fits: {rect:?}"
+            );
+            assert!(
+                rect[1] >= 0.0 && rect[1] + rect[3] <= model::PHONE_H + 0.5,
+                "cell {index} fits: {rect:?}"
+            );
+        }
+        for row in rects.chunks(3) {
+            assert!(
+                row.iter().all(|rect| (rect[1] - row[0][1]).abs() < 0.5),
+                "three cells share one row: {row:?}"
+            );
+            assert!(
+                row.iter().all(|rect| (rect[2] - row[0][2]).abs() < 0.5),
+                "cells in one row are equal width: {row:?}"
+            );
+            assert!(
+                row.windows(2)
+                    .all(|pair| pair[0][0] + pair[0][2] < pair[1][0]),
+                "cells in one row do not overlap: {row:?}"
+            );
+        }
+        for line in 1..3 {
+            let above = &rects[(line - 1) * 3];
+            assert!(
+                rects[line * 3][1] > above[1] + above[3],
+                "row {line} sits below row {}: {rects:?}",
+                line - 1
+            );
+        }
+        tap(&mut rt, "as/lang/2");
+        assert_eq!(rt.state.locale, 2);
+        assert_eq!(crate::i18n::LOCALES[2].0, "zh-TW");
+        rt.state.set_locale(0);
+    }
+
+    #[test]
+    fn switching_language_redraws_the_same_screen() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_home(&mut rt.state);
+        rt.frame(0.0);
+        rt.state.set_locale(i18n::index_of("zh-CN").unwrap());
+        settle(&mut rt);
+        assert_eq!(rt.state.screen, Screen::Home);
+        let labels: Vec<String> = rt
+            .elements()
+            .into_iter()
+            .filter_map(|e| e.label.filter(|l| l == "转账"))
+            .collect();
+        assert!(!labels.is_empty(), "the send action is labelled 转账");
+        rt.state.set_locale(0);
+    }
+
+    #[test]
+    fn removing_a_wallet_leaves_the_others() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_home(&mut rt.state);
+        rt.frame(0.0);
+        rt.state.wallet_detail.removing = true;
+        settle(&mut rt);
+        let before = rt.state.wallets.len();
+        rt.state.remove_wallet(0.0);
+        settle(&mut rt);
+        assert_eq!(rt.state.wallets.len(), before - 1);
+        assert_eq!(rt.state.screen, Screen::List);
+        assert!(rt.state.selected.is_none());
+        assert!(rt.presented("toast").is_some());
+    }
+
+    #[test]
+    fn the_wizard_can_leave_for_the_list_with_the_new_wallet_first() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        let before = rt.state.wallets.len();
+        rt.state.start_create();
+        rt.state.create.name = TextEdit::new("Ops");
+        rt.state.create.password = TextEdit::new(TEST_APP_PASSWORD);
+        rt.state.create.confirm = TextEdit::new(TEST_APP_PASSWORD);
+        rt.state.create.step = CreateStep::Vault;
+        settle(&mut rt);
+        tap(&mut rt, "create/next");
+        wait_create(&mut rt);
+        tap(&mut rt, "create/next");
+        assert_eq!(rt.state.create.step, CreateStep::Done);
+        assert_eq!(rt.state.wallets.len(), before + 1);
+
+        tap(&mut rt, "create/wallets");
+        assert_eq!(rt.state.screen, Screen::List);
+        assert!(
+            rt.state.selected.is_none(),
+            "no wallet is being viewed on the list"
+        );
+        assert_eq!(rt.state.wallets[0].name, "Ops", "the new wallet is first");
+        assert_eq!(rt.state.wallets.len(), before + 1);
+    }
+
+    #[test]
+    fn the_remove_confirmation_is_a_sheet_and_nothing_is_deleted_before_it() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_home(&mut rt.state);
+        settle(&mut rt);
+        // The danger zone sits below the fold, so the button is reached through state here.
+        assert!(
+            rt.find("home/remove").is_some(),
+            "the remove button is mounted"
+        );
+        rt.state.wallet_detail.removing = true;
+        settle(&mut rt);
+        assert!(rt.presented("sheet").is_some(), "the sheet is on screen");
+        let ([x, y, w, h], _) = rt.presented("sheet/panel").expect("the dialog panel");
+        assert!((w - model::PHONE_W * 0.9).abs() < 0.5, "panel width {w}");
+        assert!(
+            (x - (model::PHONE_W - w) / 2.0).abs() < 0.5,
+            "panel is horizontally centred, x {x}"
+        );
+        assert!(
+            (y + h / 2.0 - model::PHONE_H / 2.0).abs() < 0.5,
+            "panel is vertically centred, y {y}, h {h}"
+        );
+        let before = rt.state.wallets.len();
+
+        tap(&mut rt, "home/remove-cancel");
+        assert!(!rt.state.wallet_detail.removing);
+        assert_eq!(rt.state.wallets.len(), before, "cancelling deletes nothing");
+        // Exiting elements keep a keyed rect for the length of their transition; the opacity is
+        // what says whether it is still on screen.
+        advance(&mut rt, 0.4);
+        let opacity = rt.presented("sheet").map_or(0.0, |(_, opacity)| opacity);
+        assert!(opacity < 0.05, "the sheet is fading out, opacity {opacity}");
+    }
+
+    #[test]
+    fn the_receive_page_shows_the_whole_address_in_two_halves() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_home(&mut rt.state);
+        settle(&mut rt);
+        let address = rt
+            .state
+            .wallet()
+            .map(|w| w.address.clone())
+            .expect("a wallet");
+        tap(&mut rt, "home/receive");
+        assert_eq!(rt.state.screen, Screen::Receive);
+        assert!(rt.find("receive/qr").is_some(), "二维码在收款页上");
+        let shown = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("receive/address/text"))
+            .and_then(|e| e.text.or(e.label))
+            .unwrap_or_default();
+        assert!(
+            shown.contains('\n'),
+            "the address is on two lines: {shown:?}"
+        );
+        let rejoined: String = shown.chars().filter(|c| *c != '\n').collect();
+        assert!(
+            rejoined.contains(&address),
+            "nothing of the address is lost"
+        );
+    }
+
+    #[test]
+    fn the_receive_qr_encodes_the_account_address() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_receive(&mut rt.state);
+        settle(&mut rt);
+        let address = rt
+            .state
+            .wallet()
+            .map(|w| w.address.clone())
+            .expect("a wallet");
+        let cells = crate::ui::qr_cells(&address);
+        assert!(cells.side >= 21, "二维码至少是 version 1：{}", cells.side);
+        assert!(
+            cells.dark.len() > 100,
+            "地址数据填进了矩阵：{} 个深色模块",
+            cells.dark.len()
+        );
+        // The top-left finder pattern must be intact, or a scanner will never lock on.
+        for y in 0..7 {
+            for x in 0..7 {
+                let expected = x == 0
+                    || x == 6
+                    || y == 0
+                    || y == 6
+                    || (2..=4).contains(&x) && (2..=4).contains(&y);
+                assert_eq!(cells.dark.contains(&(x, y)), expected, "定位角 ({x},{y})");
+            }
+        }
+    }
+
+    fn backup_state(key: [u8; 32]) -> State {
+        let mut state = State::with_fixtures();
+        let vault = crate::keystore::memory();
+        let address = crate::evm::address_from_key(&key).expect("a valid key");
+        install_key(&vault, &address, key);
+        state.vault = Some(vault);
+        state.wallets[0].address = address;
+        state.selected = Some(0);
+        state.screen = Screen::Home;
+        state.open_backup();
+        state
+    }
+
+    #[test]
+    fn the_backup_warning_gates_both_methods() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_home(&mut rt.state);
+        settle(&mut rt);
+        // The backup row is the last card before the danger zone; bring it into the viewport
+        // before pressing it, exactly as a person would.
+        for _ in 0..12 {
+            rt.wheel(model::PHONE_W / 2.0, 600.0, -200.0);
+            rt.frame(1.0 / 60.0);
+        }
+        rt.settle_all();
+        tap(&mut rt, "home/backup");
+        assert_eq!(rt.state.screen, Screen::Backup);
+        assert_eq!(rt.state.backup.stage, BackupStage::Warning);
+        assert!(
+            rt.presented("backup/method-qr").is_none(),
+            "no method is reachable before the warning is acknowledged"
+        );
+        assert!(rt.presented("backup/acknowledge").is_some());
+
+        tap(&mut rt, "backup/acknowledge");
+        assert_eq!(rt.state.backup.stage, BackupStage::Options);
+        assert!(rt.presented("backup/method-qr").is_some());
+        assert!(rt.presented("backup/method-file").is_some());
+    }
+
+    #[test]
+    fn the_backup_qr_shows_the_vault_key_and_forgets_it_on_exit() {
+        let _locale = i18n::test_guard();
+        let key = [0x11u8; 32];
+        let hex = crate::evm::hex_encode(&key);
+        let mut state = backup_state(key);
+        state.backup_proceed();
+        let mut rt = rt(state);
+        tap(&mut rt, "backup/method-qr");
+        assert!(rt.presented("backup/qr-password").is_some(), "the key is gated");
+        rt.state.backup.password = TextEdit::new(TEST_APP_PASSWORD);
+        settle(&mut rt);
+        tap(&mut rt, "backup/unlock-qr");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while rt.state.backup.secret.is_none() && std::time::Instant::now() < deadline {
+            rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(
+            rt.state.backup.secret.as_deref().map(String::as_str),
+            Some(hex.as_str()),
+            "the QR is built from the key the vault returned"
+        );
+        rt.settle_all();
+        assert!(rt.presented("backup/qr").is_some(), "the QR is on screen");
+        assert!(
+            crate::ui::qr_cells(&hex).dark.len() > 100,
+            "the key fills a scannable matrix"
+        );
+
+        tap(&mut rt, "backup/qr-done");
+        assert!(
+            rt.state.backup.secret.is_none(),
+            "leaving the QR drops the key from State"
+        );
+        assert_eq!(rt.state.backup.stage, BackupStage::Options);
+    }
+
+    #[test]
+    fn a_backup_password_is_checked_before_any_work_starts() {
+        let _locale = i18n::test_guard();
+        let mut state = backup_state([0x22u8; 32]);
+        state.backup_proceed();
+        state.backup_open_file();
+
+        state.backup.password = TextEdit::new("short");
+        state.backup_save();
+        assert_eq!(state.backup.error, Some("password.short"));
+
+        // The test build has no destination on purpose: this proves a unit test can never
+        // overwrite the developer's file.
+        state.backup.password = TextEdit::new(TEST_APP_PASSWORD);
+        state.backup_save();
+        assert_eq!(state.backup.error, Some("backup.no_folder"));
+        assert!(state.backup.saved_path.is_none());
+    }
+
+    #[test]
+    fn the_save_dialog_chooses_where_the_encrypted_file_goes() {
+        let _locale = i18n::test_guard();
+        let key = [0x44u8; 32];
+        let address = crate::evm::address_from_key(&key).expect("a valid key");
+        let mut state = backup_state(key);
+        state.backup_proceed();
+        state.backup_open_file();
+        state.backup.password = TextEdit::new(TEST_APP_PASSWORD);
+        let mut rt = rt(state);
+        tap(&mut rt, "backup/save");
+
+        let (kind, options) = rt.file_dialog().expect("Save asks for a destination");
+        assert_eq!(kind, rune::FileDialogKind::Save);
+        let suggested = format!("polygon-wallet-{address}.json");
+        assert_eq!(options.file_name.as_deref(), Some(suggested.as_str()));
+        assert!(rt.state.backup.picking, "the form waits for the dialog");
+
+        let dir = std::env::temp_dir().join(format!("polygon-wallet-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("chosen-name.json");
+        rt.resolve_file_dialog(Some(path.clone()))
+            .expect("the dialog answer");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while rt.state.backup.saved_path.is_none() && std::time::Instant::now() < deadline {
+            rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(
+            rt.state.backup.saved_path.as_deref(),
+            Some(path.to_string_lossy().as_ref()),
+            "the success card names the chosen path"
+        );
+        let blob = std::fs::read(&path).expect("the file is at the chosen path");
+        let secret = crate::backup::decrypt(&blob, TEST_APP_PASSWORD)
+            .expect("the app password opens the standard keystore");
+        assert!(secret.address.eq_ignore_ascii_case(&address));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_password_screen_sets_the_app_password() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        state.password_set = false;
+        state.open_password_setup();
+        let mut rt = rt(state);
+        rt.state.password_form.new = TextEdit::new(TEST_APP_PASSWORD);
+        rt.state.password_form.confirm = TextEdit::new(TEST_APP_PASSWORD);
+        settle(&mut rt);
+        tap(&mut rt, "password/submit");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while rt.state.password_form.working && std::time::Instant::now() < deadline {
+            rt.frame(1.0 / 60.0);
+        }
+        rt.settle_all();
+        assert!(rt.state.password_set, "the preference records the password");
+        assert_eq!(rt.state.screen, Screen::List);
+        assert!(rt.presented("toast").is_some());
+        let vault = rt.state.vault.as_ref().expect("a test vault");
+        assert!(
+            crate::keys::master(&**vault, TEST_APP_PASSWORD).is_ok(),
+            "the master record opens with the chosen password"
+        );
+    }
+
+    #[test]
+    fn a_wrong_app_password_does_not_sign_or_broadcast() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        let address = state.wallets[0].address.clone();
+        let vault = crate::keystore::memory();
+        install_key(&vault, &address, [0x66u8; 32]);
+        state.vault = Some(vault);
+        state.chain = std::sync::Arc::new(crate::chain::FakeChain {
+            snapshot: crate::chain::Snapshot {
+                balances: [1_000_000_000_000_000_000, 0, 2_000_000_000],
+                nonce: 0,
+                fees: crate::chain::Fees {
+                    base_fee: 30_000_000_000,
+                    priority_fee: 30_000_000_000,
+                    gas_price: 30_000_000_000,
+                },
+            },
+            ..Default::default()
+        });
+        scene_send_review(&mut state);
+        state.send.password = TextEdit::new("wrong but long enough");
+        let mut rt = rt(state);
+        tap(&mut rt, "send/sign");
+        wait_send(&mut rt);
+        assert_eq!(
+            rt.state.send.stage,
+            SendStage::Failed(model::SendFailure::Password)
+        );
+        assert!(
+            rt.state.wallet().unwrap().transfers.is_empty(),
+            "nothing was signed, so nothing was recorded"
+        );
+    }
+
+    #[test]
+    fn cancelling_the_save_dialog_writes_nothing_and_keeps_the_form() {
+        let _locale = i18n::test_guard();
+        let mut state = backup_state([0x55u8; 32]);
+        state.backup_proceed();
+        state.backup_open_file();
+        state.backup.password = TextEdit::new(TEST_APP_PASSWORD);
+        let mut rt = rt(state);
+        tap(&mut rt, "backup/save");
+        assert!(rt.file_dialog().is_some(), "a dialog is waiting");
+
+        rt.resolve_file_dialog(None).expect("cancel the dialog");
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        assert!(!rt.state.backup.picking);
+        assert!(rt.state.backup.saved_path.is_none());
+        assert_eq!(rt.state.backup.error, None);
+        assert_eq!(rt.state.backup.password.text, "");
+        assert!(rt.presented("backup/save").is_some());
+    }
+
+    #[test]
+    fn the_settings_block_moves_the_bottom_bar() {
+        let _locale = i18n::test_guard();
+        use crate::app::LayoutField;
+        let mut rt = rt(State::with_fixtures());
+        scene_settings_app(&mut rt.state);
+        settle(&mut rt);
+
+        // The bottom-bar block lives in app settings; the top navigation is gone entirely.
+        assert!(rt.find("subnav").is_none(), "顶部导航已删除");
+        assert_eq!(crate::theme::metrics::MENU_H, 70.0, "底部栏默认高度为 70px");
+        assert_eq!(rt.state.layout.bottom_h, crate::theme::metrics::MENU_H);
+        assert_eq!(rt.state.layout.bottom_offset, 0.0);
+        for field in [LayoutField::BottomHeight, LayoutField::BottomOffset] {
+            let key = format!("{}/slider", field.key());
+            assert!(rt.find(&key).is_some(), "slider for {field:?}");
+        }
+
+        // The minus and plus buttons step the value and stay inside the slider's range.
+        tap(&mut rt, "ui/bottom-h/minus");
+        assert_eq!(
+            rt.state.layout.bottom_h,
+            crate::theme::metrics::MENU_H - 1.0
+        );
+        tap(&mut rt, "ui/bottom-h/plus");
+        assert_eq!(rt.state.layout.bottom_h, crate::theme::metrics::MENU_H);
+
+        // A layout change reaches the bar the next frame; an out-of-range offset is clamped.
+        rt.state.set_layout(LayoutField::BottomHeight, 90.0);
+        rt.state.set_layout(LayoutField::BottomOffset, 999.0);
+        settle(&mut rt);
+        assert_eq!(rt.state.layout.bottom_offset, 16.0);
+        assert_eq!(rt.presented("menu").expect("menu").0[3], 90.0);
+
+        // The buttons fill the bar height at that offset too.
+        let bar = rt.presented("menu").expect("menu").0;
+        for key in ["menu/wallet", "menu/settings"] {
+            let button = rt.presented(key).expect(key).0;
+            assert!(
+                (button[3] - bar[3]).abs() < 0.5,
+                "{key} does not fill the bar height: {button:?} vs {bar:?}"
+            );
+            assert!(
+                button[1] >= bar[1] - 0.5,
+                "{key} starts above the bar: {button:?} vs {bar:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn stored_settings_apply_at_launch_and_are_clamped() {
+        let _locale = i18n::test_guard();
+        use crate::app::LayoutField;
+        let mut state = State::with_fixtures();
+        state.apply_prefs(&crate::prefs::Prefs {
+            locale: "ru".into(),
+            bottom_h: 999.0,
+            bottom_offset: -999.0,
+            password_set: true,
+        });
+        assert_eq!(state.locale, i18n::index_of("ru").expect("ru catalog"));
+        assert_eq!(
+            state.layout.bottom_h,
+            *LayoutField::BottomHeight.range().end()
+        );
+        assert_eq!(
+            state.layout.bottom_offset,
+            *LayoutField::BottomOffset.range().start()
+        );
+        state.set_locale(0);
+    }
+
+    #[test]
+    fn the_detail_page_keeps_remove_reachable_after_scrolling() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_home(&mut rt.state);
+        settle(&mut rt);
+        for _ in 0..16 {
+            rt.wheel(model::PHONE_W / 2.0, 400.0, -200.0);
+            rt.frame(1.0 / 60.0);
+        }
+        for _ in 0..30 {
+            if !rt.frame(1.0 / 60.0) {
+                break;
+            }
+        }
+        rt.settle_all();
+
+        let remove = rt
+            .presented("home/remove")
+            .expect("remove row is mounted")
+            .0;
+        let menu = rt.presented("menu").expect("menu").0;
+        let gap = menu[1] - (remove[1] + remove[3]);
+        assert!(
+            gap >= crate::theme::metrics::PAD,
+            "remove row hugs the menu: gap {gap:.1}pt"
+        );
+    }
+
+    #[test]
+    fn the_last_card_keeps_a_gap_above_the_bottom_menu_when_scrolled_down() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_settings_app(&mut rt.state);
+        // The about card is the last thing in the scroll column.
+        settle(&mut rt);
+
+        // Scroll the body all the way down, the way a finger would.
+        for _ in 0..12 {
+            rt.wheel(model::PHONE_W / 2.0, 400.0, -200.0);
+            rt.frame(1.0 / 60.0);
+        }
+        for _ in 0..30 {
+            if !rt.frame(1.0 / 60.0) {
+                break;
+            }
+        }
+        rt.settle_all();
+
+        let card = rt
+            .presented("as/about")
+            .expect("the about card is mounted")
+            .0;
+        let menu = rt.presented("menu").expect("menu").0;
+        let gap = menu[1] - (card[1] + card[3]);
+        assert!(
+            gap >= crate::theme::metrics::PAD + 4.0,
+            "the about card hugs the menu after scrolling: gap {gap:.1}pt, card {card:?}, menu {menu:?}"
+        );
+    }
+
+    #[test]
+    fn the_home_activity_see_all_opens_history() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        let now = state.now;
+        state.wallets[0].transfers = vec![model::Transfer {
+            hash: format!("0x{:064x}", 1),
+            counterparty: State::TEST_RECIPIENT.into(),
+            asset: Asset::Pol,
+            amount: 1_000_000_000_000_000,
+            at: now - 60_000,
+            incoming: true,
+        }];
+        state.selected = Some(0);
+        state.screen = Screen::Home;
+        // Pretend the home refresh already landed, so opening history does not spawn a read.
+        state.activity_loaded = true;
+        state.activity_cursor = Some(crate::chain::ActivityCursor {
+            transactions: Some("page-2".into()),
+            token_transfers: None,
+        });
+
+        let mut rt = rt(state);
+        rt.frame(0.0);
+        tap(&mut rt, "home/activity-all");
+        assert_eq!(rt.state.screen, Screen::History);
+        assert!(rt.presented("header/back").is_some());
+        assert!(rt.presented("history/load-more").is_some());
+    }
+
+    #[test]
+    fn history_loads_older_pages_until_the_cursor_is_exhausted() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        let now = state.now;
+        let transfers: Vec<_> = (0..5)
+            .map(|i| model::Transfer {
+                hash: format!("0x{:064x}", 100 + i),
+                counterparty: format!("0x{:040x}", i),
+                asset: Asset::Pol,
+                amount: 1_000,
+                at: now - i as i64 * 60_000,
+                incoming: i % 2 == 0,
+            })
+            .collect();
+        state.chain = std::sync::Arc::new(crate::chain::FakeChain {
+            activity: transfers,
+            activity_page_size: Some(2),
+            ..Default::default()
+        });
+        state.selected = Some(0);
+        state.screen = Screen::Home;
+        state.open_history();
+        let mut rt = rt(state);
+
+        // The first page was requested when history opened.
+        advance(&mut rt, 1.0);
+        assert_eq!(rt.state.history.transfers.len(), 2);
+        assert!(!rt.state.history.done);
+
+        tap(&mut rt, "history/load-more");
+        advance(&mut rt, 1.0);
+        assert_eq!(rt.state.history.transfers.len(), 4);
+        assert!(!rt.state.history.done);
+
+        tap(&mut rt, "history/load-more");
+        advance(&mut rt, 1.0);
+        assert_eq!(rt.state.history.transfers.len(), 5);
+        assert!(rt.state.history.done, "the last page ends the cursor");
+        assert!(
+            rt.presented("history/load-more").is_none(),
+            "no button offers a page that does not exist"
+        );
+        assert!(
+            rt.state
+                .history
+                .transfers
+                .windows(2)
+                .all(|pair| pair[0].at >= pair[1].at),
+            "the accumulated history stays newest first"
+        );
+    }
+    #[test]
+    fn every_screen_has_a_scene_that_renders() {
+        let _locale = i18n::test_guard();
+        for (name, scene) in SCENES {
+            let mut state = State::with_fixtures();
+            scene(&mut state);
+            assert!(
+                state.is_scene,
+                "scene {name} must never persist its placeholder over real records"
+            );
+            let mut rt = rt(state);
+            rt.frame(0.0);
+            assert!(
+                !rt.elements().is_empty(),
+                "scene {name} rendered no elements"
+            );
+        }
+        i18n::set_locale(0);
+    }
+
+    #[test]
+    fn a_text_field_takes_typing_and_the_button_follows() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        tap(&mut rt, "list/new");
+        settle(&mut rt);
+        type_into(&mut rt, "create/name", "Daily");
+        assert_eq!(rt.state.create.name.text, "Daily");
+        tap(&mut rt, "create/next");
+        assert_eq!(rt.state.create.step, CreateStep::Password);
+    }
+
+    #[test]
+    fn settings_keep_language_interface_and_about_only() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        tap(&mut rt, "menu/settings");
+        settle(&mut rt);
+        assert_eq!(rt.state.screen, Screen::AppSettings);
+        assert!(rt.find("as/api-token").is_none());
+        assert!(rt.find("as/bucket").is_none());
+        assert!(rt.find("as/cloud-save").is_none());
+        assert!(rt.find("as/about").is_some());
+        assert!(rt.find("as/lang/0").is_some());
+        assert!(rt.find("ui/bottom-h/slider").is_some());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "touches the live desktop keyring"]
+    fn a_wallet_created_end_to_end_lands_in_the_vault_and_the_store() {
+        // The test build keeps the public store in memory; this still exercises the real
+        // desktop vault, so it is ignored unless someone asks for it explicitly.
+        let mut state = State::with_fixtures();
+        state.vault = crate::keystore::platform();
+        state.chain = std::sync::Arc::new(crate::chain::FakeChain::default());
+        let mut rt = rt(state);
+        rt.state.start_create();
+        rt.state.create.name = TextEdit::new("E2E");
+        rt.state.create.password = TextEdit::new(TEST_APP_PASSWORD);
+        rt.state.create.confirm = TextEdit::new(TEST_APP_PASSWORD);
+        rt.state.create.step = CreateStep::Vault;
+        settle(&mut rt);
+        tap(&mut rt, "create/next");
+        wait_create(&mut rt);
+        assert!(rt.state.create.created.is_some(), "the worker landed the wallet");
+        let address = rt.state.wallets[0].address.clone();
+        assert!(crate::model::is_address(&address));
+
+        let vault = rt.state.vault.as_ref().expect("a platform vault");
+        let master = crate::keys::ensure_master(&**vault, TEST_APP_PASSWORD)
+            .expect("the app password opened the master");
+        assert!(
+            crate::keys::wallet_key(&**vault, &master, &address).is_ok(),
+            "the real vault holds the sealed key"
+        );
+        assert!(
+            crate::store::load().iter().any(|w| w.address == address),
+            "the public record was saved"
+        );
+        rt.state.selected = Some(0);
+        rt.state.remove_wallet(0.0);
+        assert!(!rt.state.wallets.iter().any(|w| w.address == address));
+        assert!(
+            !crate::store::load().iter().any(|w| w.address == address),
+            "removal deletes the record"
+        );
+    }
+
+    #[test]
+    fn the_keystore_is_the_only_key_store() {
+        // Desktop targets use the operating system's vault. A target without one reports None,
+        // and then the create flow refuses instead of writing a file.
+        #[cfg(any(
+            target_os = "linux",
+            target_os = "macos",
+            target_os = "windows",
+            target_os = "android",
+            target_os = "ios"
+        ))]
+        assert!(
+            crate::keystore::platform().is_some(),
+            "every wired target has a platform vault"
+        );
+        #[cfg(not(any(
+            target_os = "linux",
+            target_os = "macos",
+            target_os = "windows",
+            target_os = "android",
+            target_os = "ios"
+        )))]
+        assert!(crate::keystore::platform().is_none());
+
+        // A wallet record is public data: address, name, balances and activity.
+        let wallet = State::with_fixtures().wallets.remove(0);
+        assert!(model::is_address(&wallet.address));
+        assert!(wallet.name.len() > 0);
+    }
+}

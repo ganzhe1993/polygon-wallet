@@ -1,0 +1,438 @@
+//! The key backup screen: read the warning, choose QR or encrypted file.
+//!
+//! This is the one screen allowed to hold a private key outside the vault, and it holds it for
+//! one stage only: `backup/back`, `common.done` and every route out of the screen clear it.
+//! The QR path paints the key straight from a `Zeroizing<String>`; the file path encrypts on a
+//! worker thread and never puts the key in the view at all.
+
+use rune::{Align, El, col, el, row, text};
+
+use crate::app::{BackupStage, MIN_PASSWORD, State};
+use crate::backup;
+use crate::i18n;
+use crate::t;
+use crate::theme::AppTheme;
+use crate::ui::{self, icons};
+
+pub fn backup(s: &State, t: &AppTheme) -> El {
+    let top = ui::header(t, t!("backup.title"), true, None);
+    let mut items: Vec<El> = Vec::new();
+
+    match s.backup.stage {
+        BackupStage::Warning => warning(t, &mut items),
+        BackupStage::Options => options(t, &mut items),
+        BackupStage::Qr => qr_stage(s, t, &mut items),
+        BackupStage::File => file_stage(s, t, &mut items),
+    }
+
+    ui::screen(s, "backup", t, top, ui::body(items), None)
+}
+
+fn warning(t: &AppTheme, items: &mut Vec<El>) {
+    items.push(
+        ui::card(t)
+            .gap(12.0)
+            .items_center()
+            .child(
+                el().size(58.0, 58.0)
+                    .radius(29.0)
+                    .center()
+                    .fill(t.danger_soft)
+                    .child(icons::key(27.0, t.danger)),
+            )
+            .child(
+                text(t!("backup.warning_title"))
+                    .font(ui::TITLE)
+                    .color(t.text)
+                    .w_full()
+                    .wrap()
+                    .align(Align::Center),
+            )
+            .child(
+                text(t!("backup.warning_body"))
+                    .font(ui::BODY_LH)
+                    .color(t.muted)
+                    .w_full()
+                    .wrap()
+                    .align(Align::Center),
+            ),
+    );
+
+    items.push(
+        ui::card(t)
+            .gap(11.0)
+            .child(point(t, t!("backup.warning_point_1")))
+            .child(point(t, t!("backup.warning_point_2")))
+            .child(point(t, t!("backup.warning_point_3"))),
+    );
+
+    items.push(ui::footer([ui::primary(
+        t,
+        t!("backup.warning_ack"),
+        "backup/acknowledge",
+        true,
+        |s: &mut State| s.backup_proceed(),
+    )]));
+}
+
+fn point(t: &AppTheme, message: impl Into<String>) -> El {
+    row()
+        .w_full()
+        .gap(9.0)
+        .items_start()
+        .child(
+            el().size(6.0, 6.0)
+                .radius(3.0)
+                .pt(1.0)
+                .fill(t.warn),
+        )
+        .child(
+            text(message.into())
+                .font(ui::CAPTION_LH)
+                .color(t.muted)
+                .grow(1.0)
+                .min_w(0.0)
+                .wrap(),
+        )
+}
+
+fn options(t: &AppTheme, items: &mut Vec<El>) {
+    items.push(ui::section(t, t!("backup.choose_title")));
+    items.push(method(
+        t,
+        "backup/method-qr",
+        icons::key(20.0, t.brand),
+        t!("backup.qr_title"),
+        t!("backup.qr_body"),
+        |s: &mut State| s.backup_show_qr(),
+    ));
+    items.push(method(
+        t,
+        "backup/method-file",
+        icons::file(20.0, t.brand),
+        t!("backup.file_title"),
+        t!("backup.file_body"),
+        |s: &mut State| s.backup_open_file(),
+    ));
+    items.push(ui::notice(
+        t,
+        icons::alert(15.0, t.warn),
+        t!("backup.warning_point_3"),
+    ));
+}
+
+fn method<F>(
+    t: &AppTheme,
+    key: &str,
+    icon: El,
+    title: &str,
+    body: &str,
+    on: F,
+) -> El
+where
+    F: Fn(&mut State) + 'static,
+{
+    ui::card(t)
+        .key(key)
+        .role("button")
+        .label(title)
+        .focusable(true)
+        .hover(t.surface_2)
+        .press(t.line)
+        .motion(rune::tok::motion::SNAPPY)
+        .on_press(on)
+        .child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .center_y()
+                .child(
+                    el().size(42.0, 42.0)
+                        .radius(13.0)
+                        .center()
+                        .fill(t.brand_soft)
+                        .child(icon),
+                )
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(3.0)
+                        .child(
+                            text(title.to_string())
+                                .font(ui::HEADING)
+                                .color(t.text)
+                                .w_full()
+                                .truncate(),
+                        )
+                        .child(
+                            text(body.to_string())
+                                .font(ui::CAPTION_LH)
+                                .color(t.muted)
+                                .w_full()
+                                .wrap(),
+                        ),
+                )
+                .child(icons::chevron_right(15.0, t.faint)),
+        )
+}
+
+fn qr_stage(s: &State, t: &AppTheme, items: &mut Vec<El>) {
+    if s.backup.working {
+        items.push(ui::notice(
+            t,
+            icons::shield(15.0, t.muted),
+            t!("backup.qr_working"),
+        ));
+        return;
+    }
+    if let Some(secret) = s.backup.secret.as_deref() {
+        items.push(ui::notice(
+            t,
+            icons::alert(15.0, t.warn),
+            t!("backup.qr_notice"),
+        ));
+        items.push(
+            ui::card(t)
+                .key("backup/qr-card")
+                .gap(10.0)
+                .items_center()
+                .child(
+                    ui::qr("backup/qr", secret, 238.0)
+                        .label(t!("backup.qr_label")),
+                )
+                .child(
+                    text(t!("backup.qr_hint"))
+                        .font(ui::CAPTION_LH)
+                        .color(t.muted)
+                        .w_full()
+                        .wrap()
+                        .align(Align::Center),
+                ),
+        );
+        if let Some(wallet) = s.wallet() {
+            items.push(ui::address_chip(t, &wallet.address, false, "backup/address"));
+        }
+        items.push(ui::footer([ui::secondary(
+            t,
+            t!("common.done"),
+            "backup/qr-done",
+            |s: &mut State| s.backup_done(),
+        )]));
+        return;
+    }
+
+    // The QR payload is the raw key, so the password gate protects the screen, not the code:
+    // anyone who photographs the displayed QR can still take the wallet.
+    let k = crate::theme::kit(t.dark);
+    items.push(ui::notice(
+        t,
+        icons::alert(15.0, t.warn),
+        t!("backup.qr_gate"),
+    ));
+    items.push(
+        ui::card(t)
+            .gap(14.0)
+            .child(ui::labelled(
+                &k,
+                t!("password.label"),
+                ui::input(
+                    &k,
+                    "backup/qr-password",
+                    &s.backup.password,
+                    |s: &mut State| &mut s.backup.password,
+                    t!("password.placeholder"),
+                    true,
+                ),
+            ))
+            .child(
+                text(t!("password.scope"))
+                    .font(ui::CAPTION_LH)
+                    .color(t.faint)
+                    .w_full()
+                    .wrap(),
+            ),
+    );
+    if let Some(error) = s.backup.error {
+        items.push(ui::notice(t, icons::alert(15.0, t.warn), i18n::t(error)));
+    }
+    let valid = !s.backup.working
+        && s.backup.password.text.chars().count() >= MIN_PASSWORD;
+    items.push(ui::footer([
+        ui::primary(
+            t,
+            t!("backup.unlock_qr"),
+            "backup/unlock-qr",
+            valid,
+            |s: &mut State| s.backup_show_qr(),
+        ),
+        ui::secondary(t, t!("common.cancel"), "backup/cancel", |s: &mut State| {
+            s.backup_back()
+        }),
+    ]));
+}
+
+fn file_stage(s: &State, t: &AppTheme, items: &mut Vec<El>) {
+    if let Some(path) = &s.backup.saved_path {
+        items.push(
+            ui::card(t)
+                .key("backup/saved")
+                .gap(12.0)
+                .items_center()
+                .child(
+                    el().size(52.0, 52.0)
+                        .radius(26.0)
+                        .center()
+                        .fill(t.brand_soft)
+                        .child(icons::check(26.0, t.brand)),
+                )
+                .child(
+                    text(t!("backup.saved_title"))
+                        .font(ui::TITLE)
+                        .color(t.text)
+                        .w_full()
+                        .wrap()
+                        .align(Align::Center),
+                )
+                .child(
+                    text(t!("backup.saved_body"))
+                        .font(ui::BODY_LH)
+                        .color(t.muted)
+                        .w_full()
+                        .wrap()
+                        .align(Align::Center),
+                ),
+        );
+        items.push(path_card(t, path));
+        items.push(ui::footer([ui::primary(
+            t,
+            t!("backup.done"),
+            "backup/file-done",
+            true,
+            |s: &mut State| s.backup_done(),
+        )]));
+        return;
+    }
+
+    let k = crate::theme::kit(t.dark);
+    items.push(
+        ui::card(t)
+            .gap(14.0)
+            .child(ui::labelled(
+                &k,
+                t!("password.label"),
+                ui::input(
+                    &k,
+                    "backup/password",
+                    &s.backup.password,
+                    |s: &mut State| &mut s.backup.password,
+                    t!("password.placeholder"),
+                    true,
+                ),
+            ))
+            .child(
+                text(t!("password.scope"))
+                    .font(ui::CAPTION_LH)
+                    .color(t.faint)
+                    .w_full()
+                    .wrap(),
+            ),
+    );
+
+    items.push(ui::notice(
+        t,
+        icons::shield(15.0, t.muted),
+        t!("backup.file_note"),
+    ));
+    if let Some(error) = s.backup.error {
+        items.push(ui::notice(t, icons::alert(15.0, t.warn), i18n::t(error)));
+    }
+
+    let valid = !s.backup.working
+        && !s.backup.picking
+        && s.backup.password.text.chars().count() >= MIN_PASSWORD;
+    let mut footer = vec![ui::primary_tx(
+        t,
+        if s.backup.working {
+            t!("backup.working")
+        } else {
+            t!("backup.save")
+        },
+        "backup/save",
+        valid,
+        |s: &mut State, tx: &mut rune::Tx| {
+            if !backup::can_pick_path() {
+                s.backup_save();
+                return;
+            }
+            let Some((address, password)) = s.backup_begin_save() else { return };
+            let options = rune::FileDialogOptions {
+                title: t!("backup.save_dialog_title").into(),
+                directory: backup::suggested_dir(),
+                file_name: Some(backup::file_name(&address)),
+                ..Default::default()
+            }
+            .filter(t!("backup.filter_name"), &["json"])
+            .add_to_recent(false);
+            s.backup.picking = true;
+            tx.save_file(options, move |s: &mut State, result, _| match result {
+                Ok(Some(path)) => s.backup_save_to(&address, path, password),
+                Ok(None) => s.backup_save_cancelled(),
+                Err(_) => s.backup_save_failed(),
+            });
+        },
+    )];
+    if !s.backup.working && !s.backup.picking {
+        footer.push(ui::secondary(
+            t,
+            t!("common.cancel"),
+            "backup/cancel",
+            |s: &mut State| s.backup_back(),
+        ));
+    }
+    items.push(ui::footer(footer));
+}
+
+fn path_card(t: &AppTheme, path: &str) -> El {
+    let copy = path.to_string();
+    ui::card(t)
+        .key("backup/path")
+        .gap(8.0)
+        .child(
+            text(t!("backup.path"))
+                .font(ui::MICRO)
+                .color(t.faint)
+                .text_case(rune::TextCase::Uppercase),
+        )
+        .child(
+            text(path.to_string())
+                .font(ui::MONO)
+                .color(t.text)
+                .w_full()
+                .wrap_anywhere(),
+        )
+        .child(ui::divider(t))
+        .child(
+            row()
+                .key("backup/copy-path")
+                .role("button")
+                .label(t!("backup.copy_path"))
+                .help(t!("backup.copy_path"))
+                .focusable(true)
+                .w_full()
+                .h(38.0)
+                .radius(11.0)
+                .center()
+                .gap(7.0)
+                .fill(t.brand_soft)
+                .hover(t.brand.alpha(0.24))
+                .motion(rune::tok::motion::SNAPPY)
+                .on_press_tx(move |s: &mut State, tx: &mut rune::Tx| {
+                    tx.copy(copy.clone());
+                    s.show_toast("toast.path_copied", tx.clock());
+                })
+                .child(icons::copy(14.0, t.brand))
+                .child(text(t!("backup.copy_path")).font(ui::LABEL).color(t.brand)),
+        )
+}
+

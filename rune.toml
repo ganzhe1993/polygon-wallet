@@ -1,0 +1,10 @@
+# `rune dev` settings. `cargo build`/`cargo test` ignore this file.
+#
+# Only function bodies inside these files are hot-patched. Anything else — a signature, a struct,
+# a const used in layout, an import, a dependency — makes the CLI rebuild and relaunch instead.
+[dev]
+bin = "polygon-wallet"
+patch = [
+    "src/view.rs",
+    "src/ui/**/*.rs",
+]

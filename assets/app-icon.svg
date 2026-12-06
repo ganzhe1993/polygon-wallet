@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="Polygon Wallet">
+  <title>Polygon Wallet</title>
+  <defs>
+    <!-- Brand gradient: the app's purple (#8B5CF6) deepened toward the badge colour. -->
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#A98BFF"/>
+      <stop offset=".48" stop-color="#7C3AED"/>
+      <stop offset="1" stop-color="#4C1096"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".26" cy=".16" r=".75">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="deep" cx=".92" cy=".98" r=".7">
+      <stop offset="0" stop-color="#23004F" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#23004F" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="mark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#EDE6FF"/>
+    </linearGradient>
+    <filter id="drop" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="22" stdDeviation="24" flood-color="#1B0040" flood-opacity=".5"/>
+    </filter>
+    <mask id="keyhole">
+      <rect width="1024" height="1024" fill="#FFFFFF"/>
+      <circle cx="512" cy="432" r="94" fill="#000000"/>
+      <path d="M482 478 H542 L578 620 A66 66 0 0 1 446 620 Z" fill="#000000"/>
+    </mask>
+  </defs>
+  <g id="background">
+    <rect width="1024" height="1024" fill="url(#bg)"/>
+    <rect width="1024" height="1024" fill="url(#glow)"/>
+    <rect width="1024" height="1024" fill="url(#deep)"/>
+  </g>
+  <g id="mark" filter="url(#drop)">
+    <path d="M818 512 L665 777 H359 L206 512 L359 247 H665 Z" fill="url(#mark)" mask="url(#keyhole)"/>
+  </g>
+</svg>
