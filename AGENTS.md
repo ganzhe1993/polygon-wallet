@@ -701,6 +701,13 @@ a single rev only if it still matches that tree.
   calls `rune::__android::jni_on_load(vm, start)` itself. Android Keystore cannot hold
   secp256k1 keys, so the vault stores a Keystore-wrapped AES ciphertext, not a raw key.
   (`ANDROID.md`, `crates/rune/src/platform/android/host.rs`, `android-native-keyring-store`)
+- **Rune draws SVG icons from a static `Icon`, and a body with no colours of its own is a mask.**
+  `rune::Icon::svg(name, "<svg viewBox=…>…</svg>")` is `const`, so brand artwork can live in the
+  source; `rune::icon(&ICON, size)` sizes it and `El::color(..)` tints the mask. A body that
+  names fills is rasterized multi-colour by resvg instead, and `.color(..)` then only reaches
+  `currentColor` parts. Source artwork pads its glyph differently per file, so size each mark for
+  a common optical weight rather than handing every one the same size.
+  (`crates/rune-text/src/icon.rs`, `crates/rune-text/src/icon/color.rs`)
 
 ## Pins
 
