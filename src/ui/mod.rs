@@ -302,6 +302,27 @@ pub fn footer(children: impl IntoIterator<Item = El>) -> El {
         .children(children)
 }
 
+/// Peer actions on one line, each an equal share of the width, all the same height.
+///
+/// A lone main action stays full width in `footer`. When the choice is between buttons — submit
+/// beside cancel — stacking two full-width buttons wastes the row and gives them two different
+/// heights (`primary` is 52, `secondary` 46); this puts them side by side instead. The share
+/// comes from `grow`, which sets flex-basis to 0, so the two halves are equal whatever their
+/// labels: three or more buttons would divide the row the same way.
+pub fn actions(children: impl IntoIterator<Item = El>) -> El {
+    row()
+        .key("footer")
+        .w_full()
+        .gap(8.0)
+        .pt(10.0)
+        .children(children.into_iter().map(|button| {
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(button.h(48.0).radius(14.0))
+        }))
+}
+
 // ------------------------------------------------------------------- cards
 
 pub fn card(t: &AppTheme) -> El {

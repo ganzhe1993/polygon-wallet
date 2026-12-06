@@ -118,7 +118,10 @@ pub fn password(s: &State, t: &AppTheme) -> El {
         && s.password_form.new.as_str() == s.password_form.confirm.text.as_str()
         && s.password_form.saved
         && s.vault.is_some();
-    items.push(ui::footer([
+    items.push(ui::actions([
+        ui::secondary(t, t!("common.cancel"), "password/cancel", |s: &mut State| {
+            s.back()
+        }),
         ui::primary(
             t,
             if s.password_form.working {
@@ -130,9 +133,6 @@ pub fn password(s: &State, t: &AppTheme) -> El {
             valid,
             |s: &mut State| s.password_begin(),
         ),
-        ui::secondary(t, t!("common.cancel"), "password/cancel", |s: &mut State| {
-            s.back()
-        }),
     ]));
 
     ui::screen(s, "password", t, top, ui::body(items), None)
