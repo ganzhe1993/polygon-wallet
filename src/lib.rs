@@ -1667,19 +1667,26 @@ mod tests {
         assert_eq!(crate::theme::metrics::MENU_H, 70.0, "底部栏默认高度为 70px");
         assert_eq!(rt.state.layout.bottom_h, crate::theme::metrics::MENU_H);
         assert_eq!(rt.state.layout.bottom_offset, 0.0);
+        // Only a phone draws the interface block; the desktop window's frame fixes the bar.
         for field in [LayoutField::BottomHeight, LayoutField::BottomOffset] {
             let key = format!("{}/slider", field.key());
-            assert!(rt.find(&key).is_some(), "slider for {field:?}");
+            assert_eq!(
+                rt.find(&key).is_some(),
+                crate::ui::PHONE,
+                "the {field:?} slider is drawn on a phone only"
+            );
         }
 
         // The minus and plus buttons step the value and stay inside the slider's range.
-        tap(&mut rt, "ui/bottom-h/minus");
-        assert_eq!(
-            rt.state.layout.bottom_h,
-            crate::theme::metrics::MENU_H - 1.0
-        );
-        tap(&mut rt, "ui/bottom-h/plus");
-        assert_eq!(rt.state.layout.bottom_h, crate::theme::metrics::MENU_H);
+        if crate::ui::PHONE {
+            tap(&mut rt, "ui/bottom-h/minus");
+            assert_eq!(
+                rt.state.layout.bottom_h,
+                crate::theme::metrics::MENU_H - 1.0
+            );
+            tap(&mut rt, "ui/bottom-h/plus");
+            assert_eq!(rt.state.layout.bottom_h, crate::theme::metrics::MENU_H);
+        }
 
         // A layout change reaches the bar the next frame; an out-of-range offset is clamped.
         rt.state.set_layout(LayoutField::BottomHeight, 90.0);
@@ -2123,7 +2130,11 @@ mod tests {
         assert!(rt.find("as/about").is_some());
         assert!(rt.find("as/guide").is_some(), "About opens the wallet guide");
         assert!(rt.find("as/lang/0").is_some());
-        assert!(rt.find("ui/bottom-h/slider").is_some());
+        assert_eq!(
+            rt.find("ui/bottom-h/slider").is_some(),
+            crate::ui::PHONE,
+            "the interface block is a phone setting"
+        );
     }
 
     #[test]

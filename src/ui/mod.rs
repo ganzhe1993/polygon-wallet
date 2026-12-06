@@ -68,6 +68,18 @@ pub fn section_row(t: &AppTheme, label: impl Into<String>, action: Option<El>) -
     head
 }
 
+/// Whether this build runs on a phone, where the screen is the whole window.
+///
+/// The Settings interface block tunes the bottom menu against a phone's screen edge. A desktop
+/// window already lays the same fixed frame out below its own titlebar band, so there the block
+/// is hidden — a knob whose effect is already decided by the window's chrome. The stored values
+/// still apply on every target, so a preference written on a phone keeps its bar.
+pub const PHONE: bool = cfg!(not(any(
+    target_os = "linux",
+    target_os = "windows",
+    target_os = "macos"
+)));
+
 /// The desktop window's titlebar: our band, the app name, and only minimize and close. The
 /// fixed phone frame has nothing to maximize, so no maximize control exists at all. The band
 /// itself drags the window; the buttons keep their own presses.

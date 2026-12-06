@@ -292,22 +292,6 @@ pub fn receive(s: &State, t: &AppTheme) -> El {
             ),
     );
 
-    items.push(
-        row()
-            .w_full()
-            .gap(6.0)
-            .center_y()
-            .child(icons::shield(13.0, t.faint))
-            .child(
-                text(t!("home.single_sig"))
-                    .font(ui::CAPTION)
-                    .color(t.muted)
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .wrap(),
-            ),
-    );
-
     ui::swipe_back(ui::screen(s, "receive", t, top, ui::body(items), None))
 }
 

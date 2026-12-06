@@ -63,15 +63,19 @@ pub fn app_settings(s: &State, t: &AppTheme) -> El {
     }
     items.push(ui::card(t).gap(0.0).child(languages));
 
-    // --- interface: the bottom menu's height and content position, adjusted in place
-    items.push(ui::section(t, t!("ui.title")));
-    items.push(
-        ui::card(t)
-            .gap(14.0)
-            .child(field_row(s, t, &k, LayoutField::BottomHeight))
-            .child(ui::divider(t))
-            .child(field_row(s, t, &k, LayoutField::BottomOffset)),
-    );
+    // --- interface: the bottom menu's height and content position, adjusted in place. A phone
+    // owns the bar's edges, so it is the only target that shows the block; a desktop window lays
+    // the same bar out inside its fixed frame, where the knobs would have nothing left to tune.
+    if ui::PHONE {
+        items.push(ui::section(t, t!("ui.title")));
+        items.push(
+            ui::card(t)
+                .gap(14.0)
+                .child(field_row(s, t, &k, LayoutField::BottomHeight))
+                .child(ui::divider(t))
+                .child(field_row(s, t, &k, LayoutField::BottomOffset)),
+        );
+    }
 
     // --- cloud: the database this device reads and writes directly
     items.push(ui::section(t, t!("cloud.title")));
@@ -118,27 +122,6 @@ pub fn app_settings(s: &State, t: &AppTheme) -> El {
                         text(i18n::tf("as.version", &[("version", model::APP_VERSION)]))
                             .font(ui::CAPTION)
                             .color(t.muted),
-                    ),
-            )
-            .child(ui::divider(t))
-            .child(
-                row()
-                    .w_full()
-                    .h(30.0)
-                    .center_y()
-                    .child(
-                        text(t!("as.key_store"))
-                            .font(ui::BODY)
-                            .color(t.muted)
-                            .grow(1.0)
-                            .min_w(0.0)
-                            .truncate(),
-                    )
-                    .child(
-                        text(t!("as.key_store_value"))
-                            .font(ui::LABEL)
-                            .color(t.text)
-                            .truncate(),
                     ),
             )
             .child(ui::divider(t))
