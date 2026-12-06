@@ -1,6 +1,6 @@
 //! Wallet list: the public face of each single-key account on this device.
 
-use rune::{El, TextStyle, col, el, row, text};
+use rune::{Align, El, TextStyle, col, el, row, text};
 
 use crate::app::State;
 use crate::i18n;
@@ -10,6 +10,12 @@ use crate::ui::{self, icons};
 use crate::{theme::AppTheme, tn};
 
 pub fn list(s: &State, t: &AppTheme) -> El {
+    // Before the first answer the screen is only the loading mark. It stands alone on purpose:
+    // no New button and no placeholder rows to be mistaken for wallets while a slow network (or
+    // the tunnel it needs) holds the read.
+    if s.loading && s.wallets.is_empty() {
+        return ui::screen(s, "list", t, el(), loading(t), None);
+    }
     // The wallet count sits on the left of the first row; New hugs the right edge at its own
     // width. The empty list has no note, so a spacer keeps the action on the right.
     let mut actions = row()
@@ -68,15 +74,6 @@ pub fn list(s: &State, t: &AppTheme) -> El {
                     |s: &mut State| s.retry_cloud(),
                 )),
         );
-    } else if s.loading && s.wallets.is_empty() {
-        items.push(
-            text(t!("list.loading"))
-                .key("list/loading")
-                .font(ui::CAPTION_LH)
-                .color(t.muted)
-                .w_full()
-                .wrap(),
-        );
     }
     // "No wallets yet" is a conclusion, not a placeholder: it waits until the read has actually
     // answered with an empty list. While the read is in flight (or failed) the line or the error
@@ -101,6 +98,77 @@ pub fn list(s: &State, t: &AppTheme) -> El {
     }
 
     ui::screen(s, "list", t, el(), ui::body(items), None)
+}
+
+/// The first cloud read in flight, alone and centred: the app's own badge (the hexagon and its
+/// keyhole, as in the desktop icon) inside a slow orbit, with the comet's head sweeping the ring
+/// and a dimmer arc travelling the inner circle. A slow network — the D1 round trip needs
+/// whatever tunnel the device uses to reach Cloudflare — reads as the app thinking, not as an
+/// empty list. Every track is a renderer-owned loop on the shared clock: it asks for frames only
+/// while it is on screen and stops when the read answers and this subtree leaves the tree.
+fn loading(t: &AppTheme) -> El {
+    /// Room for the ring, the badge and its glow.
+    const STAGE: f32 = 176.0;
+    const BADGE: f32 = 96.0;
+    const MARK: f32 = 56.0;
+
+    // One orbit layer: same square, same origin, so the arcs stay concentric as they turn.
+    let orbit = |glyph: &'static rune::Icon, ink: rune::Color, period: f64| {
+        rune::icon(glyph, STAGE)
+            .absolute(0.0, 0.0)
+            .color(ink)
+            .a11y_hidden()
+            .role("presentation")
+            .looping(rune::LoopSpec::rotation(period))
+    };
+    let badge = el()
+        .absolute((STAGE - BADGE) / 2.0, (STAGE - BADGE) / 2.0)
+        .size(BADGE, BADGE)
+        .radius(BADGE / 2.0)
+        .fill(t.brand)
+        .shadow(10.0, 26.0, t.brand.alpha(0.22))
+        // A breath, slower than the orbit, so the mark never looks frozen between turns.
+        .looping(rune::LoopSpec::scale(2.6, 0.0, 0.97, 1.03))
+        .a11y_hidden()
+        .child(
+            rune::icon(&icons::APP_MARK, MARK)
+                .absolute((BADGE - MARK) / 2.0, (BADGE - MARK) / 2.0)
+                .color(t.on_brand),
+        );
+    let stage = el()
+        .key("list/loading-mark")
+        .size(STAGE, STAGE)
+        .role("progressbar")
+        .label(t!("list.loading"))
+        .child(
+            rune::icon(&icons::ORBIT_RING, STAGE)
+                .absolute(0.0, 0.0)
+                .color(t.line_strong)
+                .a11y_hidden(),
+        )
+        .child(orbit(&icons::ORBIT_TAIL, t.brand.alpha(0.30), 3.2))
+        .child(orbit(&icons::ORBIT_HEAD, t.brand, 1.8))
+        .child(badge);
+
+    col()
+        .key("list/loading")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .center()
+        .gap(20.0)
+        .child(stage)
+        .child(
+            // The mark above already carries this string as the progressbar's name; the
+            // caption is the same sentence for the eye, so it is not announced twice.
+            text(t!("list.loading"))
+                .font(ui::CAPTION_LH)
+                .color(t.muted)
+                .w_full()
+                .wrap()
+                .align(Align::Center)
+                .a11y_hidden(),
+        )
 }
 
 fn wallet_card(t: &AppTheme, index: usize, wallet: &Wallet) -> El {

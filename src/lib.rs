@@ -894,6 +894,10 @@ mod tests {
             "the read in flight is the status line"
         );
         assert!(
+            rt.presented("list/loading-mark").is_some(),
+            "the in-flight read draws the app mark, not an empty list"
+        );
+        assert!(
             rt.presented("list/empty").is_none(),
             "no conclusion is drawn while the read is in flight"
         );
@@ -919,6 +923,10 @@ mod tests {
         assert!(
             rt.presented("list/loading").is_none(),
             "the status line goes away once the answer is in"
+        );
+        assert!(
+            rt.presented("list/loading-mark").is_none(),
+            "the mark leaves with it"
         );
     }
 
