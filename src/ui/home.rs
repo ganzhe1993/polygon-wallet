@@ -97,6 +97,7 @@ pub fn home(s: &State, t: &AppTheme) -> El {
     items.push(balance_card(
         s,
         t,
+        &wallet.address,
         wallet.balance(Asset::Pol),
         wallet.balance(Asset::Usdt),
         wallet.balance(Asset::Usdc),
@@ -310,10 +311,20 @@ pub fn receive(s: &State, t: &AppTheme) -> El {
     ui::screen(s, "receive", t, top, ui::body(items), None)
 }
 
-fn balance_card(s: &State, t: &AppTheme, pol: u128, usdt: u128, usdc: u128) -> El {
+fn balance_card(
+    s: &State,
+    t: &AppTheme,
+    address: &str,
+    pol: u128,
+    usdt: u128,
+    usdc: u128,
+) -> El {
     let gradient = crate::theme::brand_gradient(t.dark);
     let ink = rune::Color::WHITE;
     let ink_soft = rune::Color::WHITE.alpha(0.72);
+    // The wallet's own address heads the card, because every row and every receive screen is
+    // this one EOA; the copy button duplicates the raw address without opening Receive.
+    let full = address.to_string();
     col()
         .key("home/balance")
         .w_full()
@@ -323,6 +334,43 @@ fn balance_card(s: &State, t: &AppTheme, pol: u128, usdt: u128, usdc: u128) -> E
         .fill(gradient[0])
         .border(1.0, rune::Color::WHITE.alpha(0.12))
         .shadow(14.0, 30.0, t.shadow)
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    // Two lines keep all 42 characters readable: one line at this size is a
+                    // few pixels too wide and would hide the middle behind an ellipsis.
+                    text(model::address_lines(address))
+                        .key("home/address")
+                        .font(ui::MONO)
+                        .color(ink_soft)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .wrap_anywhere(),
+                )
+                .child(
+                    row()
+                        .key("home/copy")
+                        .role("button")
+                        .label(t!("common.copy"))
+                        .help(t!("common.copy"))
+                        .focusable(true)
+                        .size(28.0, 28.0)
+                        .radius(14.0)
+                        .center()
+                        .hover(rune::Color::WHITE.alpha(0.24))
+                        .press(rune::Color::WHITE.alpha(0.3))
+                        .motion(rune::tok::motion::SNAPPY)
+                        .on_press_tx(move |s: &mut State, tx: &mut rune::Tx| {
+                            tx.copy(full.clone());
+                            s.show_toast("toast.copied", tx.clock());
+                        })
+                        .child(icons::copy(15.0, ink)),
+                ),
+        )
+        .child(el().h(1.0).w_full().fill(rune::Color::WHITE.alpha(0.16)))
         .child(
             row()
                 .w_full()
