@@ -85,6 +85,26 @@ linux_gdbus_delete() {
   fi
 }
 
+linux_still_present() {
+  local account=$1 spec
+  if command -v gdbus >/dev/null 2>&1; then
+    if [[ $account == "*" ]]; then
+      spec="{'service': '$SERVICE'}"
+    else
+      spec="{'service': '$SERVICE', 'username': '$account'}"
+    fi
+    [[ -n $(linux_search_paths "$spec") ]]
+    return
+  fi
+  # search 会把 secret 打印出来，这里只关心有没有匹配，输出全部丢掉。
+  # --unlock 让锁定的记录也算“还在”，否则锁住时会误报已删除。
+  if [[ $account == "*" ]]; then
+    secret-tool search --all --unlock service "$SERVICE" >/dev/null 2>&1
+  else
+    secret-tool search --all --unlock service "$SERVICE" username "$account" >/dev/null 2>&1
+  fi
+}
+
 linux_delete_with_secret_tool() {
   local account=$1 err
   local -a attrs=(service "$SERVICE")
@@ -100,7 +120,9 @@ linux_delete_with_secret_tool() {
     return 0
   fi
   if err=$(secret-tool clear "${attrs[@]}" 2>&1); then
-    if [[ $account == "*" ]]; then
+    if linux_still_present "$account"; then
+      warn "$account 仍然存在：钥匙环可能已锁定，请解锁登录钥匙环后重跑。"
+    elif [[ $account == "*" ]]; then
       say "已删除 service=$SERVICE 的全部记录"
     else
       say "已删除 $account"
@@ -109,6 +131,8 @@ linux_delete_with_secret_tool() {
     case $err in
       *org.freedesktop.secrets*|*autolaunch*|*D-Bus*|*dbus*)
         die "Secret Service 不可用：$err" ;;
+      *IsLocked*|*locked*|*Locked*)
+        warn "$account 还在钥匙环里且处于锁定状态；请先解锁登录钥匙环再重跑。" ;;
       *)
         note "没有找到 $account（跳过）" ;;
     esac
