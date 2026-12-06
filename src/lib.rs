@@ -145,6 +145,7 @@ const SCENES: &[(&str, fn(&mut State))] = &[
     ("receive", scene_receive),
     ("send", scene_send),
     ("send-review", scene_send_review),
+    ("send-auth", scene_send_auth),
     ("send-signing", scene_send_signing),
     ("send-sent", scene_send_sent),
     ("send-error", scene_send_error),
@@ -412,6 +413,13 @@ fn scene_send_review(s: &mut State) {
     // 1 250.5 USDC in the active locale's separators, so the ru scene parses it too.
     s.send.amount = TextEdit::new(model::format_amount(1_250_500_000, 6, 2));
     s.send.stage = SendStage::Review;
+}
+
+/// The system prompt is up and the worker has not touched the key yet.
+fn scene_send_auth(s: &mut State) {
+    scene_send_review(s);
+    s.send.stage = SendStage::Signing;
+    s.send.phase = SignPhase::Authorizing;
 }
 
 fn scene_send_signing(s: &mut State) {
@@ -1318,6 +1326,110 @@ mod tests {
         assert!(
             rt.presented("send/sign").is_none(),
             "no button pretends the transfer is ready"
+        );
+    }
+
+    /// A review-stage send with an installed key and a funded chain double, so the only thing
+    /// left to decide is the system gate.
+    fn funded_review(key_byte: u8) -> State {
+        let mut state = State::with_fixtures();
+        state.open_wallet(0);
+        let address = state.wallet().unwrap().address.clone();
+        install_key(&mut state, &address, {
+            let mut key = [0u8; 32];
+            key[31] = key_byte;
+            key
+        });
+        state.chain = std::sync::Arc::new(crate::chain::FakeChain {
+            snapshot: crate::chain::Snapshot {
+                balances: [1_000_000_000_000_000_000, 0, 2_000_000_000],
+                nonce: 3,
+                fees: crate::chain::Fees {
+                    base_fee: 30_000_000_000,
+                    priority_fee: 30_000_000_000,
+                    gas_price: 30_000_000_000,
+                },
+            },
+            ..Default::default()
+        });
+        scene_send_review(&mut state);
+        state
+    }
+
+    #[test]
+    fn a_send_asks_the_system_gate_before_it_signs() {
+        let _locale = i18n::test_guard();
+        let mut state = funded_review(13);
+        state.gate = std::sync::Arc::new(crate::gate::FakeGate::new(
+            crate::gate::GateStatus::Ready,
+            false,
+        ));
+        let mut rt = rt(state);
+        rt.state.confirm_send(0.0);
+        assert_eq!(rt.state.send.stage, SendStage::Signing);
+        assert_eq!(
+            rt.state.send.phase,
+            SignPhase::Authorizing,
+            "the first step is the system prompt, not signing"
+        );
+        wait_send(&mut rt);
+        assert_eq!(
+            rt.state.send.stage,
+            SendStage::Failed(model::SendFailure::Auth)
+        );
+        assert!(rt.state.send.hash.is_empty(), "nothing was broadcast");
+        assert!(
+            rt.state.wallet().unwrap().transfers.is_empty(),
+            "a refused unlock leaves no activity"
+        );
+        settle(&mut rt);
+        assert!(
+            rt.presented("send/retry").is_some(),
+            "the refusal is a retryable failure, not a stuck screen"
+        );
+    }
+
+    #[test]
+    fn a_target_without_a_system_gate_still_signs() {
+        let _locale = i18n::test_guard();
+        let mut state = funded_review(17);
+        // `grant: false` proves the fallback never calls `unlock`: the launch password already
+        // gated this target, and a send must not fail for a prompt it cannot show.
+        state.gate = std::sync::Arc::new(crate::gate::FakeGate::new(
+            crate::gate::GateStatus::Unsupported,
+            false,
+        ));
+        let mut rt = rt(state);
+        tap(&mut rt, "send/sign");
+        wait_send(&mut rt);
+        assert_eq!(rt.state.send.stage, SendStage::Sent);
+        assert!(!rt.state.send.hash.is_empty());
+    }
+
+    #[test]
+    fn the_review_shows_each_address_in_full() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        scene_send_review(&mut state);
+        let rt = rt(state);
+        let elements = rt.elements();
+        let texts: Vec<&str> = elements
+            .iter()
+            .filter_map(|element| element.text.as_deref())
+            .collect();
+        assert!(
+            texts.iter().any(|text| *text == State::TEST_RECIPIENT),
+            "the recipient is shown whole: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|text| *text == State::TEST_WALLET_ADDRESS),
+            "the payer is shown whole: {texts:?}"
+        );
+        assert!(
+            !texts
+                .iter()
+                .any(|text| *text == model::short_address(State::TEST_RECIPIENT)),
+            "no shortened recipient on the review page"
         );
     }
 

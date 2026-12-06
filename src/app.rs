@@ -467,6 +467,8 @@ pub enum BackupFailure {
 
 struct SendJob {
     chain: Arc<dyn Chain>,
+    /// The platform's user-presence check. A send asks it again before it opens the key.
+    gate: Arc<dyn gate::SystemGate>,
     vault: Arc<dyn Vault>,
     remote: Arc<dyn Remote>,
     from: String,
@@ -2035,10 +2037,11 @@ impl State {
         }
     }
 
-    /// The one signing path: fetch a fresh nonce and fee, open the key from the vault, sign,
-    /// then broadcast. The worker owns the key operation for as short a time as possible and
-    /// reports progress through `SendEvent`; `tick` applies it. Nothing is asked before signing
-    /// any more: the app password is in the system vault, and the vault is the gate.
+    /// The one signing path: ask the system gate who is present, fetch a fresh nonce and fee,
+    /// open the key from the vault, sign, then broadcast. The worker owns the key operation for
+    /// as short a time as possible and reports progress through `SendEvent`; `tick` applies it.
+    /// The launch lock ran once at startup, so `run_send` asks the same gate again: this is the
+    /// action that spends the funds, and a session left open must not be enough to send.
     pub fn confirm_send(&mut self, _clock: f64) {
         let Some(wallet) = self.wallet() else { return };
         let from = wallet.address.clone();
@@ -2053,6 +2056,7 @@ impl State {
         let chain = self.chain.clone();
         let job = SendJob {
             chain,
+            gate: self.gate.clone(),
             vault,
             remote,
             from,
@@ -2065,7 +2069,9 @@ impl State {
         std::thread::spawn(move || run_send(job, sender));
         self.send_task = Some(receiver);
         self.send.stage = SendStage::Signing;
-        self.send.phase = SignPhase::Signing;
+        // The worker reports `Signing` once the gate has answered, so this first step can only
+        // claim the system prompt it is about to raise.
+        self.send.phase = SignPhase::Authorizing;
         self.send.confirmed = None;
     }
 
@@ -2797,6 +2803,28 @@ fn backup_failure_key(error: BackupFailure) -> &'static str {
 }
 
 fn run_send(job: SendJob, sender: std::sync::mpsc::Sender<SendEvent>) {
+    // The launch lock can be hours old and the vault stays open for the session, so a transfer
+    // asks the operating system again before it touches the key. The prompt blocks this worker
+    // (Windows Hello and Touch ID both do); the screen shows `Authorizing` until it answers.
+    // A target with no callable system gate was already gated by the app password at launch, so
+    // it proceeds here rather than inventing a prompt it cannot show.
+    match job.gate.status() {
+        gate::GateStatus::Ready => {
+            if job.gate.unlock().is_err() {
+                let _ = sender.send(SendEvent::Failed(SendFailure::Auth));
+                return;
+            }
+        }
+        // An enrolled method that will not run (removed mid-session, device busy beyond a retry)
+        // is not a reason to sign without it: fail closed and let the user retry.
+        gate::GateStatus::NeedsSetup => {
+            let _ = sender.send(SendEvent::Failed(SendFailure::Auth));
+            return;
+        }
+        gate::GateStatus::Unsupported => {}
+    }
+    let _ = sender.send(SendEvent::Phase(SignPhase::Signing));
+
     // Fail before touching the network when the vault cannot open the master. The master is a
     // key-encryption key; the wallet key itself is opened only at signing below.
     let master = match keys::master(&*job.vault, &*job.remote) {
@@ -3097,6 +3125,6 @@ mod tests {
         state.review_send();
         state.confirm_send(0.0);
         assert_eq!(state.send.stage, SendStage::Signing);
-        assert_eq!(state.send.phase, SignPhase::Signing);
+        assert_eq!(state.send.phase, SignPhase::Authorizing);
     }
 }

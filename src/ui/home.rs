@@ -909,16 +909,28 @@ pub fn send(s: &State, t: &AppTheme) -> El {
             items.push(
                 ui::card(t)
                     .gap(12.0)
-                    .child(ui::address_chip(t, &to, true, "send/to")),
+                    // The review is the last chance to check where the funds go, so the whole
+                    // address is shown and wraps, never a shortened one.
+                    .child(ui::address_chip(t, &to, false, "send/to")),
             );
             items.push(
                 ui::card(t)
                     .gap(10.0)
-                    .child(info_row(
-                        t,
-                        t!("send.from"),
-                        s.wallet().map(|w| w.short_address()).unwrap_or_default(),
-                    ))
+                    // The payer is the wallet itself; show it whole too, under its label,
+                    // because a 0x address does not fit beside a label on one 390 pt line.
+                    .child(
+                        col()
+                            .w_full()
+                            .gap(4.0)
+                            .child(text(t!("send.from")).font(ui::BODY).color(t.muted))
+                            .child(
+                                text(s.wallet().map(|w| w.address.clone()).unwrap_or_default())
+                                    .font(ui::MONO)
+                                    .color(t.text)
+                                    .w_full()
+                                    .wrap_anywhere(),
+                            ),
+                    )
                     .child(ui::divider(t))
                     .child(info_row(
                         t,
@@ -940,14 +952,6 @@ pub fn send(s: &State, t: &AppTheme) -> El {
             if s.send.stage == SendStage::Signing {
                 items.push(signing_track(t, s.send.phase));
             } else {
-                items.push(
-                    text(t!("send.sign_body"))
-                        .font(ui::BODY_LH)
-                        .color(t.muted)
-                        .w_full()
-                        .wrap()
-                        .pt(4.0),
-                );
                 footer = Some(ui::footer([ui::primary_tx(
                     t,
                     t!("send.sign"),
@@ -1217,6 +1221,7 @@ fn signing_track(t: &AppTheme, phase: SignPhase) -> El {
     // The phase in `phase` is the one in flight: everything before it is done, everything after
     // it has not started. Nothing here can claim work that has not happened.
     let steps = [
+        i18n::t(SignPhase::Authorizing.label_key()),
         i18n::t(SignPhase::Signing.label_key()),
         i18n::t(SignPhase::Broadcast.label_key()),
     ];

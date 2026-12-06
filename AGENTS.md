@@ -346,11 +346,16 @@ right.
     field instead. Never guess between accounts and never drop the id from a request path.
   The backup file is still written to local disk and the user decides where it goes; there is
   still no in-app restore page (importing the keystore is future work) and no key escrow.
-- **One signing path, one broadcast.** compose → review → vault-opened signature → broadcast →
-  sent → receipt, in that order. A worker thread (`run_send` in `src/app.rs`) performs the key
-  and network calls and reports through a channel; `tick` applies the result. The sign button
-  disappears the moment signing starts. Never render "signed", "broadcast", "sent" or
-  "confirmed" before the chain says so: `SendStage::Sent` carries the real broadcast hash, and
+- **One signing path, one broadcast.** compose → review → system unlock → vault-opened
+  signature → broadcast → sent → receipt, in that order. A worker thread (`run_send` in
+  `src/app.rs`) performs the key and network calls and reports through a channel; `tick`
+  applies the result. The sign button disappears the moment signing starts. A transfer asks the
+  platform `SystemGate` again before it opens the key — the launch lock can be hours old and an
+  unlocked window alone must not spend — so `SignPhase::Authorizing` comes first, and a refusal
+  is `SendFailure::Auth` with nothing signed. A target whose gate is `Unsupported` (Android
+  today) was already gated by the app password at launch and proceeds without inventing a prompt.
+  Never render "signed", "broadcast", "sent" or "confirmed" before the chain says so:
+  `SendStage::Sent` carries the real broadcast hash, and
   the confirmation line reflects the receipt (`None` = waiting, `Some(true)` = confirmed,
   `Some(false)` = reverted). A failure before broadcast returns as Try again.
 - **Polygon mainnet only.** `Network::chain_id()` is 137, with no testnet, no network switch and

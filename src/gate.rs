@@ -3,7 +3,9 @@
 //! Every launch must pass a user-presence check owned by the operating system before any wallet
 //! screen is drawn: Windows Hello, Touch ID / device passcode, Android biometrics, or on Linux
 //! fprintd with pkexec as the password fallback. The check is a **gate**, not the key store: the
-//! two secrets stay in [`crate::keystore`] (wrapped by [`crate::pepper`]).
+//! two secrets stay in [`crate::keystore`] (wrapped by [`crate::pepper`]). A transfer asks the
+//! same gate again in `run_send` before it opens the wallet key, so a session left unlocked on
+//! screen cannot spend on its own.
 //!
 //! A target with no callable system lock reports [`GateStatus::Unsupported`]; the lock screen
 //! then asks for the app password instead, which is a real secret the user typed at setup.
