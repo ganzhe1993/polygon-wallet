@@ -527,9 +527,11 @@ right.
 
 ## Layout
 
-- The desktop window is fixed at 390 × 844 (`.centered()`, `resizable: false`). On mobile the
-  window is the screen: a phone's column is the window in both orientations, a tablet's is 390
-  points wide and centred. There is no third breakpoint: every screen is one fluid column.
+- The desktop window is fixed at 390 × 844 (`.centered()`, `resizable: false`, and a
+  `min_size` pinned to the band + phone, because Rune's default 420-point minimum otherwise
+  widens it). On mobile the window is the screen: a phone's column is the window in both
+  orientations, a tablet's is 390 points wide and centred. There is no third breakpoint: every
+  screen is one fluid column.
 - The header height comes from `theme::metrics`; the bottom menu reads `State::layout`; don't
   restate `48.0`/`72.0` at a call site.
 - Rune is Taffy flex/grid with `flex-shrink: 0` and `border-box` defaults. Borders paint inside
@@ -714,6 +716,14 @@ a single rev only if it still matches that tree.
 - **Scaling does not clip.** `El::live_scale` paints past the element's box; clip the unscaled
   parent with `.clip_soft(r)` or `.clip_rounded(r)`. (`crates/rune/src/el.rs`,
   `crates/rune/src/el/visuals/paint.rs`)
+- **A non-resizable Rune window still opens at the default 420-point minimum width.**
+  `WindowOptions::min_size: None` falls back to `DEFAULT_MIN_SIZE = (420, 400)`, and
+  `App::fit_content_height` only drops the minimum *height*. A 390-point phone therefore came up
+  420 points wide: harmless while the column filled the window, but it left 15-point margins once
+  the column was pinned to 390. Pin `min_size` to the app's one size. Headless `--snap` ignores
+  it (that fit lives in the native window host) and mobile ignores window options.
+  (`crates/rune/src/window/spec/options.rs` → `DEFAULT_MIN_SIZE`, `size_limits`,
+  `fit_min_size`)
 - **Key routing has a fixed 13-step order.** A focused field with `on_submit` claims `Return`
   before `default_button()`, `Escape` closes the topmost `on_escape` surface unless a modal is
   above it, and `key_layer`/`on_key_preview` see a key before the focused control. Read
