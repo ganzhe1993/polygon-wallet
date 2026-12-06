@@ -41,7 +41,7 @@ pub fn list(s: &State, t: &AppTheme) -> El {
         t,
         t!("list.new"),
         "list/new",
-        rune::icon(&icons::PLUS, 19.0).color(t.on_brand),
+        rune::icon(&icons::PLUS, 17.0).color(t.on_brand),
         |s: &mut State| s.start_create(),
     ));
 
