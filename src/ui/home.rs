@@ -262,7 +262,7 @@ pub fn receive(s: &State, t: &AppTheme) -> El {
                     .text_case(rune::TextCase::Uppercase),
             )
             .child(
-                text(model::address_lines(&address))
+                text(address.clone())
                     .key("receive/address/text")
                     .font(TextStyle::new(13.0, 500.0).mono())
                     .color(t.text)
@@ -308,7 +308,7 @@ pub fn receive(s: &State, t: &AppTheme) -> El {
             ),
     );
 
-    ui::screen(s, "receive", t, top, ui::body(items), None)
+    ui::swipe_back(ui::screen(s, "receive", t, top, ui::body(items), None))
 }
 
 fn balance_card(
@@ -1074,7 +1074,7 @@ pub fn send(s: &State, t: &AppTheme) -> El {
     if let Some(footer) = footer {
         items.push(footer.pt(6.0));
     }
-    ui::screen(s, "send", t, top, ui::body(items), None)
+    ui::swipe_back(ui::screen(s, "send", t, top, ui::body(items), None))
 }
 
 fn info_row(t: &AppTheme, label: &'static str, value: String) -> El {

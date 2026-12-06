@@ -5,7 +5,8 @@
 
 use rune::tok::motion;
 use rune::{
-    Align, Color, El, Shape, TextCase, TextStyle, Transition, canvas_with, col, el, row, text,
+    Align, Color, Drag, El, Phase, Shape, TextCase, TextStyle, Transition, canvas_with, col, el,
+    row, text,
 };
 use rune_kit::{Field, Kit, TextInput};
 
@@ -15,6 +16,7 @@ use crate::theme::{AppTheme, metrics};
 
 pub mod backup;
 pub mod create;
+pub mod guide;
 pub mod home;
 pub mod icons;
 pub mod list;
@@ -809,6 +811,28 @@ pub fn screen(
     footer: Option<El>,
 ) -> El {
     frame(screen, t, top, body, footer).child(bottom_menu(s, t))
+}
+
+/// A left-to-right drag anywhere on the page is the same navigation as its back button.
+///
+/// The page still scrolls vertically: the horizontal claim only starts once sideways travel
+/// leads, so a scroll that wobbles sideways stays a scroll. A finished gesture must also run
+/// clearly to the right (and further than it moved vertically) before it navigates, which keeps
+/// a short drag on a control from leaving the page. A press on a text field keeps its own
+/// selection under a mouse.
+pub fn swipe_back(root: El) -> El {
+    /// How far right (points, of the 390-wide phone) a drag must travel to count as a swipe.
+    const MIN_DX: f32 = 64.0;
+    root.claims_drag_axis(true)
+        .on_drag(|s: &mut State, d: &mut Drag, _tx: &mut rune::Tx| {
+            if d.phase == Phase::Up
+                && !d.cancelled()
+                && d.dx >= MIN_DX
+                && d.dx > d.dy.abs() * 1.2
+            {
+                s.back();
+            }
+        })
 }
 
 /// The same frame without the bottom menu: the setup gate owns the window before either tab

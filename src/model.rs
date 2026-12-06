@@ -472,18 +472,6 @@ pub fn relative_time(now_ms: i64, then_ms: i64) -> String {
     }
 }
 
-/// An address split in two even halves, for the receive page that shows it in full: one long
-/// mono line leaves a single character on the second line.
-pub fn address_lines(address: &str) -> String {
-    let mut chars: Vec<char> = address.chars().collect();
-    if chars.len() < 12 {
-        return address.to_string();
-    }
-    let mid = (chars.len() + 1) / 2;
-    let tail: String = chars.split_off(mid).into_iter().collect();
-    format!("{}\n{tail}", chars.into_iter().collect::<String>())
-}
-
 #[allow(dead_code)]
 /// A transfer's fee estimate: the gas limit an EOA transfer needs times the gas price.
 pub fn fee_wei(gas_limit: u64, gwei: f64) -> u128 {

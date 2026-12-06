@@ -546,6 +546,38 @@ mod tests {
         rt.settle_all();
     }
 
+    /// Drags the primary pointer (mouse or finger) between two phone points, in steps so the
+    /// runtime sees travel rather than a teleport.
+    fn swipe(rt: &mut Runtime<State>, from: (f32, f32), to: (f32, f32)) {
+        rt.pointer_move(from.0, from.1);
+        rt.pointer_down(from.0, from.1);
+        rt.pointer_move((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_move(to.0, to.1);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_up(to.0, to.1);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+    }
+
+    /// The same gesture with a finger, which meets touch slop instead of pointer capture.
+    fn swipe_touch(rt: &mut Runtime<State>, from: (f32, f32), to: (f32, f32)) {
+        rt.touch(1, rune::TouchPhase::Started, from.0, from.1, 0.0);
+        rt.touch(
+            1,
+            rune::TouchPhase::Moved,
+            (from.0 + to.0) / 2.0,
+            (from.1 + to.1) / 2.0,
+            0.01,
+        );
+        rt.frame(1.0 / 60.0);
+        rt.touch(1, rune::TouchPhase::Moved, to.0, to.1, 0.02);
+        rt.frame(1.0 / 60.0);
+        rt.touch(1, rune::TouchPhase::Ended, to.0, to.1, 0.03);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+    }
+
     #[test]
     fn every_wallet_card_stays_within_the_phone() {
         let _locale = i18n::test_guard();
@@ -1267,7 +1299,7 @@ mod tests {
     }
 
     #[test]
-    fn the_receive_page_shows_the_whole_address_in_two_halves() {
+    fn the_receive_page_shows_the_whole_address_as_one_line() {
         let _locale = i18n::test_guard();
         let mut rt = rt(State::with_fixtures());
         scene_home(&mut rt.state);
@@ -1286,15 +1318,38 @@ mod tests {
             .find(|e| e.key.as_deref() == Some("receive/address/text"))
             .and_then(|e| e.text.or(e.label))
             .unwrap_or_default();
-        assert!(
-            shown.contains('\n'),
-            "the address is on two lines: {shown:?}"
+        assert_eq!(
+            shown, address,
+            "the address is one unbroken string, wrapped by layout only when it has to be"
         );
-        let rejoined: String = shown.chars().filter(|c| *c != '\n').collect();
-        assert!(
-            rejoined.contains(&address),
-            "nothing of the address is lost"
-        );
+    }
+
+    #[test]
+    fn a_rightward_swipe_is_the_back_button_on_receive_and_send() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_receive(&mut rt.state);
+        settle(&mut rt);
+        assert_eq!(rt.state.screen, Screen::Receive);
+
+        swipe(&mut rt, (24.0, 360.0), (200.0, 364.0));
+        assert_eq!(rt.state.screen, Screen::Home, "收款页鼠标右拖回到钱包详情");
+
+        rt.state.open_receive();
+        settle(&mut rt);
+        swipe_touch(&mut rt, (24.0, 360.0), (200.0, 364.0));
+        assert_eq!(rt.state.screen, Screen::Home, "收款页手指右滑回到钱包详情");
+
+        rt.state.open_send();
+        settle(&mut rt);
+        assert_eq!(rt.state.screen, Screen::Send);
+        swipe(&mut rt, (24.0, 80.0), (200.0, 84.0));
+        assert_eq!(rt.state.screen, Screen::Home, "转账页鼠标右拖回到钱包详情");
+
+        rt.state.open_send();
+        settle(&mut rt);
+        swipe_touch(&mut rt, (24.0, 80.0), (200.0, 84.0));
+        assert_eq!(rt.state.screen, Screen::Home, "转账页手指右滑回到钱包详情");
     }
 
     #[test]
