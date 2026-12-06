@@ -115,7 +115,7 @@
   "home.empty_activity": "Ainda não há transferências.",
   "home.name": "Nome",
   "home.receive": "Receber",
-  "home.remove": "Remover deste dispositivo",
+  "home.remove": "Apagar do banco na nuvem",
   "home.remove_action": "Remover carteira",
   "home.remove_confirm": "Remover {{name}} do seu banco na nuvem?",
   "home.remove_note": "Isto apaga a carteira do seu banco da Cloudflare. Envie o saldo antes; sem backup não há como recuperar.",

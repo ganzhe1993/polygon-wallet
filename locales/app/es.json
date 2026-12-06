@@ -115,7 +115,7 @@
   "home.empty_activity": "Todavía no hay transferencias.",
   "home.name": "Nombre",
   "home.receive": "Recibir",
-  "home.remove": "Eliminar de este dispositivo",
+  "home.remove": "Eliminar de la base en la nube",
   "home.remove_action": "Eliminar cartera",
   "home.remove_confirm": "¿Eliminar {{name}} de tu base en la nube?",
   "home.remove_note": "Esto borra la cartera de tu base de datos de Cloudflare. Envía antes el saldo; sin una copia no se puede recuperar.",

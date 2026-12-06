@@ -115,7 +115,7 @@
   "home.empty_activity": "还没有转账记录。",
   "home.name": "名称",
   "home.receive": "收款",
-  "home.remove": "从本设备移除",
+  "home.remove": "从云端数据库删除",
   "home.remove_action": "移除钱包",
   "home.remove_confirm": "从云端数据库删除 {{name}}？",
   "home.remove_note": "这会从你的 Cloudflare 数据库里删除该钱包。请先把余额转走；没有备份就无法恢复。",

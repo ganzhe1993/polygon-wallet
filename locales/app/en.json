@@ -115,7 +115,7 @@
   "home.empty_activity": "No transfers yet.",
   "home.name": "Name",
   "home.receive": "Receive",
-  "home.remove": "Remove from this device",
+  "home.remove": "Delete from the cloud database",
   "home.remove_action": "Remove wallet",
   "home.remove_confirm": "Remove {{name}} from your cloud database?",
   "home.remove_note": "This deletes the wallet from your Cloudflare database. Send any remaining balance first; without a backup the wallet cannot be recovered.",

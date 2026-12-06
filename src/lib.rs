@@ -1764,6 +1764,26 @@ mod tests {
     }
 
     #[test]
+    fn a_rejected_token_reopens_the_cloud_step_instead_of_retrying_forever() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        let address = state.wallets[0].address.clone();
+        install_key(&mut state, &address, [0x44u8; 32]);
+        state.cloud_error = Some("cloud.err_auth");
+        let mut rt = rt(state);
+        settle(&mut rt);
+        tap(&mut rt, "menu/settings");
+        tap(&mut rt, "as/cloud-retry");
+        assert_eq!(rt.state.screen, Screen::Setup);
+        assert_eq!(rt.state.setup.step, SetupStep::Cloud);
+        assert!(rt.presented("setup/token").is_some(), "a token can be entered");
+        assert_eq!(
+            rt.state.setup.password.text, TEST_APP_PASSWORD,
+            "the vault password carries over, so the gate does not ask for it again"
+        );
+    }
+
+    #[test]
     fn the_setup_gate_owns_a_device_without_both_secrets() {
         let _locale = i18n::test_guard();
         let mut state = State::with_fixtures();

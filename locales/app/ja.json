@@ -115,7 +115,7 @@
   "home.empty_activity": "送金履歴はまだありません。",
   "home.name": "名前",
   "home.receive": "受け取る",
-  "home.remove": "この端末から削除",
+  "home.remove": "クラウドデータベースから削除",
   "home.remove_action": "ウォレットを削除",
   "home.remove_confirm": "クラウドデータベースから {{name}} を削除しますか？",
   "home.remove_note": "Cloudflare のデータベースからこのウォレットを削除します。先に残高を送ってください。バックアップがなければ復元できません。",

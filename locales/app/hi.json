@@ -115,7 +115,7 @@
   "home.empty_activity": "अभी कोई ट्रांसफ़र नहीं।",
   "home.name": "नाम",
   "home.receive": "प्राप्त करें",
-  "home.remove": "इस डिवाइस से हटाएँ",
+  "home.remove": "क्लाउड डेटाबेस से हटाएं",
   "home.remove_action": "वॉलेट हटाएँ",
   "home.remove_confirm": "क्लाउड डेटाबेस से {{name}} हटाएं?",
   "home.remove_note": "यह वॉलेट आपके Cloudflare डेटाबेस से मिट जाएगा। पहले शेष राशि भेजें, बैकअप के बिना इसे वापस नहीं पाया जा सकता।",

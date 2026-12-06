@@ -115,7 +115,7 @@
   "home.empty_activity": "아직 이체 내역이 없습니다.",
   "home.name": "이름",
   "home.receive": "받기",
-  "home.remove": "이 기기에서 제거",
+  "home.remove": "클라우드 데이터베이스에서 삭제",
   "home.remove_action": "지갑 제거",
   "home.remove_confirm": "클라우드 데이터베이스에서 {{name}}을(를) 삭제할까요?",
   "home.remove_note": "Cloudflare 데이터베이스에서 이 지갑을 삭제합니다. 먼저 잔액을 보내세요. 백업이 없으면 복구할 수 없습니다.",

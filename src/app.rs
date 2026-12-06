@@ -1299,9 +1299,28 @@ impl State {
         self.setup_task = None;
     }
 
-    /// Retry on the list banner: re-reads the cloud with the client already attached.
+    /// Retry on the list banner. A transport failure just re-reads; a rejected token or a
+    /// vanished database reopens the gate's cloud step, because retrying with the same stored
+    /// token would fail forever and the app needs a way to accept a new one.
     pub fn retry_cloud(&mut self) {
         if !self.ready {
+            self.screen = Screen::Setup;
+            return;
+        }
+        if matches!(
+            self.cloud_error,
+            Some("cloud.err_auth") | Some("cloud.err_missing")
+        ) && let Some(password) = self
+            .vault
+            .as_ref()
+            .and_then(|vault| crate::keys::saved_password(&**vault).ok())
+        {
+            self.setup = SetupForm::default();
+            self.setup.password = TextEdit::new(password.to_string());
+            self.setup.confirm = TextEdit::new(password.to_string());
+            self.setup.saved = true;
+            self.setup.step = SetupStep::Cloud;
+            self.setup.account = TextEdit::new(self.cf_account.clone());
             self.screen = Screen::Setup;
             return;
         }
