@@ -1,27 +1,46 @@
-//! App-level key handling over [`keystore::Vault`].
+//! App-level key handling over the system vault and the cloud store.
 //!
-//! One app-wide password seals a random master key; the master seals every wallet key. The
-//! system vault stores only these opaque records (and, on Android, wraps them with a Keystore
-//! AES key), so no raw private key ever reaches a file, a preference or a log.
+//! Two secrets live in the system vault and nowhere else:
+//!
+//! * the app-wide password, and
+//! * the Cloudflare API token.
+//!
+//! The password derives the key that opens the master record in the cloud database
+//! ([`crate::seal`]); the master seals every wallet key. The vault is the device's own crypto
+//! layer (Credential Manager, Keychain, Secret Service, Android Keystore), so both secrets are
+//! encrypted at rest by the operating system and are never written to a file or a preference.
+//!
+//! The trade is deliberate and documented in `AGENTS.md`: because the password is stored, the
+//! device's vault is the only thing between an attacker and the keys on this machine. What is
+//! still protected is the copy in Cloudflare: it is sealed under the password and the server
+//! never sees the key that opens it.
 //!
 //! Nothing here touches Rune.
+
+use std::sync::Arc;
 
 use zeroize::Zeroizing;
 
 use crate::evm;
 use crate::keystore::{self, Vault, VaultError};
+use crate::model::Wallet;
+use crate::remote::{self, Remote, RemoteError};
 use crate::seal::{self, SealError};
+use crate::store;
 
 /// The shortest app password this build accepts. Argon2id makes a short password expensive to
-/// attack, but a password also guards a portable keystore file, so the floor is deliberately
+/// attack, and the password also guards a portable keystore file, so the floor is deliberately
 /// above a four-digit PIN.
 pub const MIN_PASSWORD: usize = 8;
 
-/// Why a wallet key could not be opened.
+/// Why a key operation could not finish.
 #[derive(Debug, PartialEq, Eq)]
 pub enum KeyError {
     Vault(VaultError),
-    /// No app password has been set (no master record).
+    Cloud(RemoteError),
+    /// The vault has no app password yet: the setup gate has not been completed.
+    NoPassword,
+    /// The database has no master record yet.
     NoMaster,
     /// The password did not open the master record.
     WrongPassword,
@@ -47,12 +66,64 @@ impl From<VaultError> for KeyError {
     }
 }
 
-/// Opens the app-wide master key with `password`.
-pub fn master(vault: &dyn Vault, password: &str) -> Result<Zeroizing<[u8; 32]>, KeyError> {
-    let record = match vault.load(keystore::MASTER_ACCOUNT) {
-        Ok(record) => record,
-        Err(VaultError::NotFound) => return Err(KeyError::NoMaster),
-        Err(error) => return Err(KeyError::Vault(error)),
+impl From<RemoteError> for KeyError {
+    fn from(error: RemoteError) -> Self {
+        KeyError::Cloud(error)
+    }
+}
+
+// ------------------------------------------------------------------ the vault
+
+/// The password saved in the system vault. It is the app's only copy: the setup screen asks the
+/// user to write it down, because losing the vault and the password loses the funds.
+pub fn saved_password(vault: &dyn Vault) -> Result<Zeroizing<String>, KeyError> {
+    read_secret(vault, keystore::PASSWORD_ACCOUNT).ok_or(KeyError::NoPassword)
+}
+
+/// Stores the password in the system vault, replacing any previous one.
+pub fn save_password(vault: &dyn Vault, password: &str) -> Result<(), KeyError> {
+    if password.is_empty() {
+        return Err(KeyError::Key);
+    }
+    vault.store(keystore::PASSWORD_ACCOUNT, password.as_bytes())?;
+    Ok(())
+}
+
+/// The Cloudflare API token saved in the system vault.
+pub fn saved_token(vault: &dyn Vault) -> Result<Zeroizing<String>, KeyError> {
+    read_secret(vault, keystore::TOKEN_ACCOUNT).ok_or(KeyError::NoPassword)
+}
+
+fn read_secret(vault: &dyn Vault, account: &str) -> Option<Zeroizing<String>> {
+    let bytes = vault.load(account).ok()?;
+    let text = std::str::from_utf8(&bytes).ok()?.to_string();
+    Some(Zeroizing::new(text))
+}
+
+/// Whether this device has both secrets, so the setup gate can stay closed. Only the launch
+/// path asks, which the test build replaces with fixtures, hence the allow.
+#[allow(dead_code)]
+pub fn is_configured(vault: &dyn Vault) -> bool {
+    vault.load(keystore::PASSWORD_ACCOUNT).is_ok() && vault.load(keystore::TOKEN_ACCOUNT).is_ok()
+}
+
+// ------------------------------------------------------------------- the keys
+
+/// Opens the master with the password saved in this device's vault.
+pub fn master(vault: &dyn Vault, remote: &dyn Remote) -> Result<Zeroizing<[u8; 32]>, KeyError> {
+    let password = saved_password(vault)?;
+    master_with(remote, &password)
+}
+
+/// Opens the master record in the cloud with an explicit password. Used by the one flow that
+/// has a password before it has a vault entry: setup.
+pub fn master_with(
+    remote: &dyn Remote,
+    password: &str,
+) -> Result<Zeroizing<[u8; 32]>, KeyError> {
+    let record = match remote.master()? {
+        Some(record) => record,
+        None => return Err(KeyError::NoMaster),
     };
     if !seal::is_master_record(&record) {
         return Err(KeyError::Record);
@@ -60,68 +131,138 @@ pub fn master(vault: &dyn Vault, password: &str) -> Result<Zeroizing<[u8; 32]>, 
     seal::open_master(&record, password).map_err(Into::into)
 }
 
-/// Opens the master with `password`, or creates it when this is the first password setup.
-///
-/// When a master already exists the password must match it. This is the path the create wizard
-/// and the set-password screen use.
-pub fn ensure_master(
-    vault: &dyn Vault,
-    password: &str,
-) -> Result<Zeroizing<[u8; 32]>, KeyError> {
-    match master(vault, password) {
-        Ok(master) => Ok(master),
+/// Verifies the password against the database's master, creating the master when the database
+/// has never been set up. The password is saved only after it has been proved right, so a typo
+/// on a second device cannot lock the vault to a wrong password.
+pub fn bind(vault: &dyn Vault, remote: &dyn Remote, password: &str) -> Result<(), KeyError> {
+    if password.chars().count() < MIN_PASSWORD {
+        return Err(KeyError::Key);
+    }
+    match master_with(remote, password) {
+        Ok(master) => drop(master),
         Err(KeyError::NoMaster) => {
             let master = Zeroizing::new(random_key()?);
             let record = seal::seal_master(&master, password)?;
-            vault.store(keystore::MASTER_ACCOUNT, &record)?;
-            Ok(master)
+            remote.put_master(&record)?;
         }
-        Err(error) => Err(error),
+        Err(error) => return Err(error),
     }
+    save_password(vault, password)
 }
 
-/// Changes the app-wide password. Wallet records stay sealed under the same master, so only the
-/// one master record is rewritten. Backups already made keep the old password.
-pub fn change_password(vault: &dyn Vault, old: &str, new: &str) -> Result<(), KeyError> {
+/// Connects to Cloudflare, finds or creates the database, proves the password and stores both
+/// secrets in the system vault. This is the whole setup worker.
+pub fn establish(
+    vault: &dyn Vault,
+    token: Zeroizing<String>,
+    account: &str,
+    database: Option<&str>,
+    password: &str,
+) -> Result<(Arc<dyn Remote>, String), KeyError> {
+    if account.trim().is_empty() || token.trim().is_empty() {
+        return Err(KeyError::Key);
+    }
+    let (client, database) = remote::discover(token.clone(), account, database)?;
+    bind(vault, &client, password)?;
+    vault.store(keystore::TOKEN_ACCOUNT, token.as_bytes())?;
+    debug_assert_eq!(client.database(), database);
+    Ok((Arc::new(client), database))
+}
+
+/// Changes the app password. Only the master record is re-sealed, so no wallet row is rewritten
+/// and no network request beyond that one row is needed. Backups already made keep the old
+/// password.
+pub fn change_password(
+    vault: &dyn Vault,
+    remote: &dyn Remote,
+    new: &str,
+) -> Result<(), KeyError> {
     if new.chars().count() < MIN_PASSWORD {
         return Err(KeyError::Key);
     }
-    let master = master(vault, old)?;
+    let master = master(vault, remote)?;
     let record = seal::seal_master(&master, new)?;
-    vault.store(keystore::MASTER_ACCOUNT, &record)?;
-    Ok(())
+    remote.put_master(&record)?;
+    save_password(vault, new)
 }
 
-/// Generates a wallet key, seals it under `master`, and stores only the sealed record. Returns
-/// the public address.
-pub fn create_wallet(vault: &dyn Vault, master: &[u8; 32]) -> Result<String, KeyError> {
+/// Generates a wallet key, seals it and its profile, and writes the one row that holds them.
+/// Returns the public address.
+pub fn create_wallet(
+    remote: &dyn Remote,
+    master: &[u8; 32],
+    name: &str,
+) -> Result<String, KeyError> {
     let key = evm::generate_key().map_err(|_| KeyError::Key)?;
     let address = evm::address_from_key(&key).map_err(|_| KeyError::Key)?;
-    let record = seal::seal_wallet(master, &address, &key)?;
-    vault.store(&address, &record)?;
+    let wallet = Wallet {
+        address: address.clone(),
+        name: name.to_string(),
+        created_at: crate::model::now_ms(),
+        balances: [0; 3],
+        transfers: Vec::new(),
+    };
+    let key_record = seal::seal_wallet(master, &address, seal::SLOT_KEY, &key[..])?;
+    let profile_record = seal::seal_wallet(
+        master,
+        &address,
+        seal::SLOT_PROFILE,
+        store::encode(&wallet).as_bytes(),
+    )?;
+    remote.put_wallet(&address, Some(&key_record), &profile_record)?;
     Ok(address)
 }
 
 /// Opens one wallet key.
 pub fn wallet_key(
-    vault: &dyn Vault,
+    remote: &dyn Remote,
     master: &[u8; 32],
     address: &str,
 ) -> Result<Zeroizing<[u8; 32]>, KeyError> {
-    let record = match vault.load(address) {
-        Ok(record) => record,
-        Err(VaultError::NotFound) => return Err(KeyError::Vault(VaultError::NotFound)),
-        Err(error) => return Err(KeyError::Vault(error)),
-    };
-    if !seal::is_wallet_record(&record) {
+    let row = remote
+        .wallets()?
+        .into_iter()
+        .find(|row| row.address.eq_ignore_ascii_case(address))
+        .ok_or(KeyError::Cloud(RemoteError::NotFound))?;
+    let plain = seal::open_wallet(master, address, seal::SLOT_KEY, &row.key)?;
+    if plain.len() != 32 {
         return Err(KeyError::Record);
     }
-    seal::open_wallet(master, address, &record).map_err(Into::into)
+    let mut key = Zeroizing::new([0u8; 32]);
+    key.copy_from_slice(&plain);
+    Ok(key)
 }
 
-/// Deletes one wallet record from the vault. Irreversible.
-pub fn remove_wallet(vault: &dyn Vault, address: &str) -> Result<(), KeyError> {
-    vault.remove(address).map_err(Into::into)
+/// Re-seals and writes the profile half of one wallet row. The key record is left untouched.
+pub fn save_profile(
+    remote: &dyn Remote,
+    master: &[u8; 32],
+    wallet: &Wallet,
+) -> Result<(), KeyError> {
+    let record = seal::seal_wallet(
+        master,
+        &wallet.address,
+        seal::SLOT_PROFILE,
+        store::encode(wallet).as_bytes(),
+    )?;
+    remote.put_wallet(&wallet.address, None, &record)?;
+    Ok(())
+}
+
+/// Opens the profile half of a row.
+pub fn open_profile(
+    master: &[u8; 32],
+    address: &str,
+    record: &[u8],
+) -> Result<String, KeyError> {
+    let plain = seal::open_wallet(master, address, seal::SLOT_PROFILE, record)?;
+    String::from_utf8(plain.to_vec()).map_err(|_| KeyError::Record)
+}
+
+/// Deletes one wallet row from the cloud. There is no local copy to delete as well.
+pub fn remove_wallet(remote: &dyn Remote, address: &str) -> Result<(), KeyError> {
+    remote.delete_wallet(address)?;
+    Ok(())
 }
 
 fn random_key() -> Result<[u8; 32], KeyError> {
@@ -133,46 +274,96 @@ fn random_key() -> Result<[u8; 32], KeyError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keystore;
 
     const PASSWORD: &str = "correct horse battery";
 
     #[test]
-    fn a_master_and_wallet_round_trip() {
+    fn setup_creates_a_master_and_verifies_it_on_the_next_device() {
         let vault = keystore::memory();
-        let app_master = ensure_master(&*vault, PASSWORD).unwrap();
-        let created = create_wallet(&*vault, &app_master).unwrap();
-        assert_eq!(created.len(), 42);
-        let opened = wallet_key(&*vault, &app_master, &created).unwrap();
-        assert_eq!(evm::address_from_key(&opened).unwrap(), created);
+        let cloud = crate::remote::memory();
+        bind(&*vault, &*cloud, PASSWORD).unwrap();
+        assert!(cloud.master().unwrap().is_some());
+        assert_eq!(*saved_password(&*vault).unwrap(), PASSWORD);
 
+        // A second device with the same database must use the same password.
+        let other = keystore::memory();
         assert_eq!(
-            master(&*vault, "wrong password").map(|_| ()),
+            bind(&*other, &*cloud, "another long password").map(|_| ()),
             Err(KeyError::WrongPassword)
         );
+        assert!(saved_password(&*other).is_err(), "nothing was saved");
+        bind(&*other, &*cloud, PASSWORD).unwrap();
+        assert_eq!(*saved_password(&*other).unwrap(), PASSWORD);
+    }
+
+    #[test]
+    fn a_wallet_round_trips_through_the_cloud() {
+        let vault = keystore::memory();
+        let cloud = crate::remote::memory();
+        bind(&*vault, &*cloud, PASSWORD).unwrap();
+        let app_master = master(&*vault, &*cloud).unwrap();
+        let address = create_wallet(&*cloud, &app_master, "Daily").unwrap();
+        assert_eq!(address.len(), 42);
+
+        let key = wallet_key(&*cloud, &app_master, &address).unwrap();
+        assert_eq!(evm::address_from_key(&key).unwrap(), address);
+
+        let rows = cloud.wallets().unwrap();
+        assert_eq!(rows.len(), 1);
+        let json = open_profile(&app_master, &rows[0].address, &rows[0].profile).unwrap();
+        let wallet = store::decode(&rows[0].address, &json).unwrap();
+        assert_eq!(wallet.name, "Daily");
     }
 
     #[test]
     fn changing_the_password_keeps_wallets_readable() {
         let vault = keystore::memory();
-        let app_master = ensure_master(&*vault, PASSWORD).unwrap();
-        let address = create_wallet(&*vault, &app_master).unwrap();
-        change_password(&*vault, PASSWORD, "a new long password").unwrap();
+        let cloud = crate::remote::memory();
+        bind(&*vault, &*cloud, PASSWORD).unwrap();
+        let app_master = master(&*vault, &*cloud).unwrap();
+        let address = create_wallet(&*cloud, &app_master, "Daily").unwrap();
+
+        change_password(&*vault, &*cloud, "a new long password").unwrap();
+        assert_eq!(*saved_password(&*vault).unwrap(), "a new long password");
         assert_eq!(
-            master(&*vault, PASSWORD).map(|_| ()),
+            master_with(&*cloud, PASSWORD).map(|_| ()),
             Err(KeyError::WrongPassword)
         );
-        let reopened = master(&*vault, "a new long password").unwrap();
-        let key = wallet_key(&*vault, &reopened, &address).unwrap();
+        let reopened = master(&*vault, &*cloud).unwrap();
+        let key = wallet_key(&*cloud, &reopened, &address).unwrap();
+        assert_eq!(evm::address_from_key(&key).unwrap(), address);
+    }
+
+    #[test]
+    fn a_profile_write_never_drops_the_key_record() {
+        let vault = keystore::memory();
+        let cloud = crate::remote::memory();
+        bind(&*vault, &*cloud, PASSWORD).unwrap();
+        let app_master = master(&*vault, &*cloud).unwrap();
+        let address = create_wallet(&*cloud, &app_master, "Daily").unwrap();
+
+        let key = wallet_key(&*cloud, &app_master, &address).unwrap();
+        assert_eq!(evm::address_from_key(&key).unwrap(), address);
+
+        let rows = cloud.wallets().unwrap();
+        let json = open_profile(&app_master, &address, &rows[0].profile).unwrap();
+        let mut wallet = store::decode(&address, &json).unwrap();
+        wallet.name = "Renamed".into();
+        save_profile(&*cloud, &app_master, &wallet).unwrap();
+
+        let key = wallet_key(&*cloud, &app_master, &address).unwrap();
         assert_eq!(evm::address_from_key(&key).unwrap(), address);
     }
 
     #[test]
     fn a_missing_master_is_reported_before_any_wallet_is_needed() {
         let vault = keystore::memory();
+        let cloud = crate::remote::memory();
         assert_eq!(
-            master(&*vault, PASSWORD).map(|_| ()),
-            Err(KeyError::NoMaster)
+            master(&*vault, &*cloud).map(|_| ()),
+            Err(KeyError::NoPassword)
         );
+        save_password(&*vault, PASSWORD).unwrap();
+        assert_eq!(master(&*vault, &*cloud).map(|_| ()), Err(KeyError::NoMaster));
     }
 }

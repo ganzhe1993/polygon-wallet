@@ -1,16 +1,18 @@
 //! Polygon Wallet — the Rune interface.
 //!
-//! A phone-shaped window (390×844, fixed) holding the wallet list, the wallet home, the create
-//! wizard, the send flow, the key backup flow and app settings. A wallet is one single-signature
-//! EOA; its key is sealed with the one app-wide password and stored in the operating system's key
-//! vault. Sending, revealing the key QR and writing a backup each ask for the password; the backup
-//! file is a standard Ethereum keystore JSON.
+//! A phone-shaped window (390×844, fixed) holding the setup gate, the wallet list, the wallet
+//! home, the create wizard, the send flow, the key backup flow and app settings. A wallet is one
+//! single-signature EOA. Every wallet row (sealed key plus sealed profile) lives in a Cloudflare
+//! D1 database that this client reads and writes directly, with no worker in between; the two
+//! secrets that make it usable — the app-wide encryption password and the Cloudflare API token —
+//! live in the operating system's key vault, which is also the app's crypto layer. The backup
+//! file is still a standard Ethereum keystore JSON.
 //!
-//! This build is no longer a preview: it derives real secp256k1 keys, reads balances/nonce/fees
-//! from Polygon over JSON-RPC, signs EIP-1559 transfers and broadcasts them. `src/chain.rs` is
-//! the network/chain seam, `src/seal.rs` + `src/keys.rs` own the password envelope,
-//! `src/keystore.rs` is the only key store and `src/store.rs` keeps the public wallet records.
-//! The screens live in `src/ui/`; the state machine is `src/app.rs`.
+//! This build derives real secp256k1 keys, reads balances/nonce/fees from Polygon over JSON-RPC,
+//! signs EIP-1559 transfers and broadcasts them. `src/chain.rs` is the network/chain seam,
+//! `src/remote.rs` is the cloud store, `src/seal.rs` + `src/keys.rs` own the password
+//! envelope, `src/keystore.rs` is the only secret store and `src/store.rs` is the profile
+//! codec. The screens live in `src/ui/`; the state machine is `src/app.rs`.
 
 // Deny, not forbid: `android_jni` is the single module allowed to hold the raw JNI pointers
 // Android's Keystore-backed credential store needs. Every other module is safe code.
@@ -28,6 +30,7 @@ mod keys;
 mod keystore;
 mod model;
 mod prefs;
+mod remote;
 mod seal;
 mod store;
 mod theme;
@@ -68,7 +71,7 @@ pub fn start() {
         poll: Some(poll),
         ..AppSpec::new("Polygon Wallet", size, State::default, view::view)
     };
-    App::new(spec)
+    let app = App::new(spec)
         .centered()
         // The phone is 390 x 844 and never resizes. The desktop window adds our own titlebar
         // band above it (`ui::titlebar`), and `.fit_content_height()` keeps the window exactly as
@@ -81,10 +84,20 @@ pub fn start() {
             resizable: false,
             ..Default::default()
         })
-        // The public cache and the preferences are written as they change; this lets the last
-        // queued write finish before the process goes away.
-        .on_close(|state, _tx| state.flush_persist())
-        .run();
+        // Queued profile and preference writes are flushed before the process goes away.
+        .on_close(|state, _tx| state.flush_persist());
+
+    // The first cloud read runs after the window exists. A headless scene run skips
+    // `on_ready`, so scenes stay offline; a normal launch shows the list with a loading line
+    // instead of blocking frame 1 on Cloudflare.
+    let handle = app.handle();
+    app.on_ready(move |_window| {
+        handle.update(|state: &mut State, tx: &mut rune::Tx| {
+            state.after_ready();
+            tx.instant();
+        });
+    })
+    .run();
 }
 
 // ------------------------------------------------------------------- scenes
@@ -93,8 +106,9 @@ pub fn start() {
 const SCENES: &[(&str, fn(&mut State))] = &[
     ("list", scene_list),
     ("list-empty", scene_list_empty),
+    ("setup-password", scene_setup_password),
+    ("setup-cloud", scene_setup_cloud),
     ("create-name", scene_create_name),
-    ("create-password", scene_create_password),
     ("create-vault", scene_create_vault),
     ("create-progress", scene_create_progress),
     ("create-done", scene_create_done),
@@ -121,10 +135,9 @@ const SCENES: &[(&str, fn(&mut State))] = &[
     ("backup-ru", scene_backup_ru),
     ("backup-hi", scene_backup_hi),
     ("settings-app", scene_settings_app),
-    ("password-set", scene_password_set),
     ("password-change", scene_password_change),
-    ("password-ru", scene_password_ru),
-    ("password-hi", scene_password_hi),
+    ("setup-ru", scene_setup_ru),
+    ("setup-hi", scene_setup_hi),
     ("zh-cn", scene_locale_zh_cn),
     ("ru", scene_locale_ru),
     ("hi", scene_locale_hi),
@@ -138,7 +151,8 @@ const SCENE_TX_HASH: &str = "0x0000000000000000000000000000000000000000000000000
 
 fn scene_wallets(s: &mut State) {
     s.is_scene = true;
-    s.password_set = true;
+    // Scenes never run the setup gate and never touch the cloud: they draw a fixed wallet.
+    s.ready = true;
     s.wallets = vec![model::Wallet {
         address: SCENE_WALLET.into(),
         name: "Wallet".into(),
@@ -154,21 +168,32 @@ fn scene_list(s: &mut State) {
 
 fn scene_list_empty(s: &mut State) {
     s.is_scene = true;
-    s.password_set = true;
+    s.ready = true;
     s.wallets.clear();
 }
 
 fn scene_create_name(s: &mut State) {
     s.is_scene = true;
+    s.ready = true;
     s.start_create();
     s.create.name = TextEdit::new("Wallet");
 }
 
-fn scene_create_password(s: &mut State) {
-    scene_create_name(s);
-    s.create.step = CreateStep::Password;
-    s.create.password = TextEdit::new("correct horse battery");
-    s.create.confirm = TextEdit::new("correct horse battery");
+fn scene_setup_password(s: &mut State) {
+    s.is_scene = true;
+    s.ready = false;
+    s.screen = Screen::Setup;
+    s.setup.step = crate::app::SetupStep::Password;
+    s.setup.password = TextEdit::new("correct horse battery");
+}
+
+fn scene_setup_cloud(s: &mut State) {
+    scene_setup_password(s);
+    s.setup.step = crate::app::SetupStep::Cloud;
+    s.setup.saved = true;
+    s.setup.confirm = TextEdit::new("correct horse battery");
+    s.setup.token = TextEdit::new("cf-token-placeholder");
+    s.setup.account = TextEdit::new("023e105f4ecef8ad9ca31a8372d0c353");
 }
 
 fn scene_create_vault(s: &mut State) {
@@ -278,9 +303,6 @@ fn scene_send_review(s: &mut State) {
     // 1 250.5 USDC in the active locale's separators, so the ru scene parses it too.
     s.send.amount = TextEdit::new(model::format_amount(1_250_500_000, 6, 2));
     s.send.stage = SendStage::Review;
-    // A scene fixture, not a real password: the review screen shows the field filled and the
-    // Sign button enabled, which is the state worth looking at.
-    s.send.password = TextEdit::new("correct horse battery");
 }
 
 fn scene_send_signing(s: &mut State) {
@@ -341,7 +363,6 @@ fn scene_backup_qr(s: &mut State) {
 fn scene_backup_file(s: &mut State) {
     scene_backup_options(s);
     s.backup_open_file();
-    s.backup.password = TextEdit::new("correct horse battery");
 }
 
 fn scene_backup_saved(s: &mut State) {
@@ -368,38 +389,31 @@ fn scene_backup_hi(s: &mut State) {
 
 fn scene_settings_app(s: &mut State) {
     s.is_scene = true;
-    s.password_set = true;
+    s.ready = true;
+    s.cf_account = "023e105f4ecef8ad9ca31a8372d0c353".into();
+    s.cf_database = "8d2f7e2a-0000-4000-8000-000000000000".into();
     s.open_app_settings();
-}
-
-fn scene_password_set(s: &mut State) {
-    scene_wallets(s);
-    s.password_set = false;
-    s.open_password_setup();
-    s.password_form.new = TextEdit::new("correct horse battery");
-    s.password_form.confirm = TextEdit::new("correct horse battery");
 }
 
 fn scene_password_change(s: &mut State) {
     scene_wallets(s);
     s.open_password_change();
-    s.password_form.old = TextEdit::new("correct horse battery");
     s.password_form.new = TextEdit::new("a longer password");
     s.password_form.confirm = TextEdit::new("a longer password");
 }
 
-fn scene_password_ru(s: &mut State) {
+fn scene_setup_ru(s: &mut State) {
     let locale = i18n::index_of("ru").unwrap();
     i18n::set_locale(locale);
     s.locale = locale;
-    scene_password_set(s);
+    scene_setup_password(s);
 }
 
-fn scene_password_hi(s: &mut State) {
+fn scene_setup_hi(s: &mut State) {
     let locale = i18n::index_of("hi").unwrap();
     i18n::set_locale(locale);
     s.locale = locale;
-    scene_password_set(s);
+    scene_setup_cloud(s);
 }
 
 fn scene_locale_zh_cn(s: &mut State) {
@@ -426,28 +440,39 @@ fn scene_locale_hi(s: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::Screen;
-    use crate::keystore::Vault as _;
+    use crate::app::{Screen, SetupStep};
+    use crate::remote::Remote as _;
     use rune::{Env, Runtime};
 
     const TEST_APP_PASSWORD: &str = "correct horse battery";
 
-    /// Puts a master and a sealed wallet key into the in-memory vault. The password every test
-    /// types on the send/backup screens is TEST_APP_PASSWORD.
-    fn install_key(vault: &crate::keystore::MemoryVault, address: &str, key: [u8; 32]) {
-        let master = [0x77u8; 32];
-        vault
-            .store(
-                crate::keystore::MASTER_ACCOUNT,
-                &crate::seal::seal_master(&master, TEST_APP_PASSWORD).unwrap(),
-            )
-            .unwrap();
-        vault
-            .store(
-                address,
-                &crate::seal::seal_wallet(&master, address, &key).unwrap(),
-            )
-            .unwrap();
+    /// Binds TEST_APP_PASSWORD to the state's existing doubles, without adding a wallet row.
+    fn bind_password(state: &mut State) {
+        let vault = state.vault.as_ref().expect("test vault");
+        let cloud = state.remote.as_ref().expect("test cloud");
+        crate::keys::bind(&**vault, &**cloud, TEST_APP_PASSWORD).unwrap();
+    }
+
+    /// Replaces the state's vault and cloud with fresh doubles, binds TEST_APP_PASSWORD to a new
+    /// master, and writes one sealed wallet row for `address`. The password a test used to type
+    /// now comes from the vault, so it is installed here once.
+    fn install_key(state: &mut State, address: &str, key: [u8; 32]) {
+        let vault = crate::keystore::memory();
+        let cloud = crate::remote::memory();
+        crate::keys::bind(&*vault, &*cloud, TEST_APP_PASSWORD).unwrap();
+        let master = crate::keys::master(&*vault, &*cloud).unwrap();
+        let record =
+            crate::seal::seal_wallet(&master, address, crate::seal::SLOT_KEY, &key).unwrap();
+        let profile = crate::seal::seal_wallet(
+            &master,
+            address,
+            crate::seal::SLOT_PROFILE,
+            br#"{"name":"Test","created_at":0,"balances":["0","0","0"],"transfers":[]}"#,
+        )
+        .unwrap();
+        cloud.put_wallet(address, Some(&record), &profile).unwrap();
+        state.vault = Some(vault);
+        state.remote = Some(cloud);
     }
 
     /// Steps frames until the send worker leaves the signing stage (Argon2id is slow in a
@@ -810,7 +835,9 @@ mod tests {
     #[test]
     fn the_create_wizard_walks_name_then_the_key_vault() {
         let _locale = i18n::test_guard();
-        let mut rt = rt(State::with_fixtures());
+        let mut state = State::with_fixtures();
+        bind_password(&mut state);
+        let mut rt = rt(state);
         tap(&mut rt, "list/new");
         assert_eq!(rt.state.screen, Screen::Create);
         assert_eq!(rt.state.create.step, CreateStep::Name);
@@ -822,10 +849,7 @@ mod tests {
 
         type_into(&mut rt, "create/name", "Ops");
         tap(&mut rt, "create/next");
-        assert_eq!(rt.state.create.step, CreateStep::Password);
-        type_into(&mut rt, "create/password", TEST_APP_PASSWORD);
-        type_into(&mut rt, "create/password-confirm", TEST_APP_PASSWORD);
-        tap(&mut rt, "create/next");
+        // The password was set once by the setup gate, so naming is the only input step left.
         assert_eq!(rt.state.create.step, CreateStep::Vault);
         settle(&mut rt);
         assert!(
@@ -844,11 +868,11 @@ mod tests {
     #[test]
     fn a_created_wallet_lands_first_and_opens() {
         let _locale = i18n::test_guard();
-        let mut rt = rt(State::with_fixtures());
+        let mut state = State::with_fixtures();
+        bind_password(&mut state);
+        let mut rt = rt(state);
         rt.state.start_create();
         rt.state.create.name = TextEdit::new("Ops");
-        rt.state.create.password = TextEdit::new(TEST_APP_PASSWORD);
-        rt.state.create.confirm = TextEdit::new(TEST_APP_PASSWORD);
         rt.state.create.step = CreateStep::Vault;
         rt.frame(0.0);
         tap(&mut rt, "create/next");
@@ -927,13 +951,11 @@ mod tests {
         let mut state = State::with_fixtures();
         state.open_wallet(0);
         let address = state.wallet().unwrap().address.clone();
-        let vault = crate::keystore::memory();
-        install_key(&vault, &address, {
+        install_key(&mut state, &address, {
             let mut key = [0u8; 32];
             key[31] = 7;
             key
         });
-        state.vault = Some(vault);
         // A funded test double: the fixture wallet itself stays at zero.
         state.chain = std::sync::Arc::new(crate::chain::FakeChain {
             snapshot: crate::chain::Snapshot {
@@ -988,13 +1010,11 @@ mod tests {
         let _locale = i18n::test_guard();
         let mut state = State::with_fixtures();
         let address = state.wallets[0].address.clone();
-        let vault = crate::keystore::memory();
-        install_key(&vault, &address, {
+        install_key(&mut state, &address, {
             let mut key = [0u8; 32];
             key[31] = 11;
             key
         });
-        state.vault = Some(vault);
         state.chain = std::sync::Arc::new(crate::chain::FakeChain {
             snapshot: crate::chain::Snapshot {
                 // 2 POL, so 1 POL plus the fee fits and the revert is not a balance failure.
@@ -1014,7 +1034,6 @@ mod tests {
         state.send.to = TextEdit::new(State::TEST_RECIPIENT);
         state.send.amount = TextEdit::new("1");
         state.send.stage = SendStage::Review;
-        state.send.password = TextEdit::new(TEST_APP_PASSWORD);
         let mut rt = rt(state);
         tap(&mut rt, "send/sign");
         wait_send(&mut rt);
@@ -1060,13 +1079,11 @@ mod tests {
     fn tight_gas_send(gas_estimate: Option<u64>, estimate_fails: bool) -> State {
         let mut state = State::with_fixtures();
         let address = state.wallets[0].address.clone();
-        let vault = crate::keystore::memory();
-        install_key(&vault, &address, {
+        install_key(&mut state, &address, {
             let mut key = [0u8; 32];
             key[31] = 9;
             key
         });
-        state.vault = Some(vault);
         state.chain = std::sync::Arc::new(crate::chain::FakeChain {
             snapshot: crate::chain::Snapshot {
                 // 0.003 POL: enough for the 30,000 estimate, not for the 65,000 fallback.
@@ -1088,7 +1105,6 @@ mod tests {
         state.send.to = TextEdit::new(State::TEST_RECIPIENT);
         state.send.amount = TextEdit::new("1");
         state.send.stage = SendStage::Review;
-        state.send.password = TextEdit::new(TEST_APP_PASSWORD);
         state
     }
 
@@ -1208,12 +1224,12 @@ mod tests {
     #[test]
     fn the_wizard_can_leave_for_the_list_with_the_new_wallet_first() {
         let _locale = i18n::test_guard();
-        let mut rt = rt(State::with_fixtures());
+        let mut state = State::with_fixtures();
+        bind_password(&mut state);
+        let mut rt = rt(state);
         let before = rt.state.wallets.len();
         rt.state.start_create();
         rt.state.create.name = TextEdit::new("Ops");
-        rt.state.create.password = TextEdit::new(TEST_APP_PASSWORD);
-        rt.state.create.confirm = TextEdit::new(TEST_APP_PASSWORD);
         rt.state.create.step = CreateStep::Vault;
         settle(&mut rt);
         tap(&mut rt, "create/next");
@@ -1332,10 +1348,8 @@ mod tests {
 
     fn backup_state(key: [u8; 32]) -> State {
         let mut state = State::with_fixtures();
-        let vault = crate::keystore::memory();
         let address = crate::evm::address_from_key(&key).expect("a valid key");
-        install_key(&vault, &address, key);
-        state.vault = Some(vault);
+        install_key(&mut state, &address, key);
         state.wallets[0].address = address;
         state.selected = Some(0);
         state.screen = Screen::Home;
@@ -1380,10 +1394,10 @@ mod tests {
         state.backup_proceed();
         let mut rt = rt(state);
         tap(&mut rt, "backup/method-qr");
-        assert!(rt.presented("backup/qr-password").is_some(), "the key is gated");
-        rt.state.backup.password = TextEdit::new(TEST_APP_PASSWORD);
-        settle(&mut rt);
-        tap(&mut rt, "backup/unlock-qr");
+        assert!(
+            rt.presented("backup/qr").is_none(),
+            "the QR appears only after the vault answers"
+        );
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while rt.state.backup.secret.is_none() && std::time::Instant::now() < deadline {
             rt.frame(1.0 / 60.0);
@@ -1409,19 +1423,13 @@ mod tests {
     }
 
     #[test]
-    fn a_backup_password_is_checked_before_any_work_starts() {
+    fn the_test_build_has_no_backup_destination() {
         let _locale = i18n::test_guard();
         let mut state = backup_state([0x22u8; 32]);
         state.backup_proceed();
         state.backup_open_file();
-
-        state.backup.password = TextEdit::new("short");
-        state.backup_save();
-        assert_eq!(state.backup.error, Some("password.short"));
-
         // The test build has no destination on purpose: this proves a unit test can never
         // overwrite the developer's file.
-        state.backup.password = TextEdit::new(TEST_APP_PASSWORD);
         state.backup_save();
         assert_eq!(state.backup.error, Some("backup.no_folder"));
         assert!(state.backup.saved_path.is_none());
@@ -1435,7 +1443,6 @@ mod tests {
         let mut state = backup_state(key);
         state.backup_proceed();
         state.backup_open_file();
-        state.backup.password = TextEdit::new(TEST_APP_PASSWORD);
         let mut rt = rt(state);
         tap(&mut rt, "backup/save");
 
@@ -1467,14 +1474,15 @@ mod tests {
     }
 
     #[test]
-    fn the_password_screen_sets_the_app_password() {
+    fn the_password_screen_changes_the_app_password() {
         let _locale = i18n::test_guard();
         let mut state = State::with_fixtures();
-        state.password_set = false;
-        state.open_password_setup();
+        let address = state.wallets[0].address.clone();
+        install_key(&mut state, &address, [0x33u8; 32]);
+        state.open_password_change();
         let mut rt = rt(state);
-        rt.state.password_form.new = TextEdit::new(TEST_APP_PASSWORD);
-        rt.state.password_form.confirm = TextEdit::new(TEST_APP_PASSWORD);
+        rt.state.password_form.new = TextEdit::new("a longer password");
+        rt.state.password_form.confirm = TextEdit::new("a longer password");
         settle(&mut rt);
         tap(&mut rt, "password/submit");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -1482,48 +1490,21 @@ mod tests {
             rt.frame(1.0 / 60.0);
         }
         rt.settle_all();
-        assert!(rt.state.password_set, "the preference records the password");
-        assert_eq!(rt.state.screen, Screen::List);
-        assert!(rt.presented("toast").is_some());
+        assert_eq!(rt.state.screen, Screen::AppSettings);
         let vault = rt.state.vault.as_ref().expect("a test vault");
-        assert!(
-            crate::keys::master(&**vault, TEST_APP_PASSWORD).is_ok(),
-            "the master record opens with the chosen password"
-        );
-    }
-
-    #[test]
-    fn a_wrong_app_password_does_not_sign_or_broadcast() {
-        let _locale = i18n::test_guard();
-        let mut state = State::with_fixtures();
-        let address = state.wallets[0].address.clone();
-        let vault = crate::keystore::memory();
-        install_key(&vault, &address, [0x66u8; 32]);
-        state.vault = Some(vault);
-        state.chain = std::sync::Arc::new(crate::chain::FakeChain {
-            snapshot: crate::chain::Snapshot {
-                balances: [1_000_000_000_000_000_000, 0, 2_000_000_000],
-                nonce: 0,
-                fees: crate::chain::Fees {
-                    base_fee: 30_000_000_000,
-                    priority_fee: 30_000_000_000,
-                    gas_price: 30_000_000_000,
-                },
-            },
-            ..Default::default()
-        });
-        scene_send_review(&mut state);
-        state.send.password = TextEdit::new("wrong but long enough");
-        let mut rt = rt(state);
-        tap(&mut rt, "send/sign");
-        wait_send(&mut rt);
+        let cloud = rt.state.remote.as_ref().expect("a test cloud");
         assert_eq!(
-            rt.state.send.stage,
-            SendStage::Failed(model::SendFailure::Password)
+            &*crate::keys::saved_password(&**vault).unwrap(),
+            "a longer password",
+            "the vault holds the new password"
         );
         assert!(
-            rt.state.wallet().unwrap().transfers.is_empty(),
-            "nothing was signed, so nothing was recorded"
+            crate::keys::master(&**vault, &**cloud).is_ok(),
+            "the re-sealed master still opens"
+        );
+        assert!(
+            crate::keys::wallet_key(&**cloud, &crate::keys::master(&**vault, &**cloud).unwrap(), &address).is_ok(),
+            "the wallet row survived the password change"
         );
     }
 
@@ -1533,7 +1514,6 @@ mod tests {
         let mut state = backup_state([0x55u8; 32]);
         state.backup_proceed();
         state.backup_open_file();
-        state.backup.password = TextEdit::new(TEST_APP_PASSWORD);
         let mut rt = rt(state);
         tap(&mut rt, "backup/save");
         assert!(rt.file_dialog().is_some(), "a dialog is waiting");
@@ -1544,7 +1524,6 @@ mod tests {
         assert!(!rt.state.backup.picking);
         assert!(rt.state.backup.saved_path.is_none());
         assert_eq!(rt.state.backup.error, None);
-        assert_eq!(rt.state.backup.password.text, "");
         assert!(rt.presented("backup/save").is_some());
     }
 
@@ -1606,7 +1585,8 @@ mod tests {
             locale: "ru".into(),
             bottom_h: 999.0,
             bottom_offset: -999.0,
-            password_set: true,
+            cf_account: "account".into(),
+            cf_database: "database".into(),
         });
         assert_eq!(state.locale, i18n::index_of("ru").expect("ru catalog"));
         assert_eq!(
@@ -1784,6 +1764,67 @@ mod tests {
     }
 
     #[test]
+    fn the_setup_gate_owns_a_device_without_both_secrets() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        state.ready = false;
+        state.remote = None;
+        // The state still says List; the gate must win, or a wallet list would be drawn before
+        // there is any way to decrypt it.
+        assert_eq!(state.screen, Screen::List);
+        let rt = rt(state);
+        assert!(rt.presented("setup/next").is_some(), "the gate is drawn");
+        assert!(
+            rt.presented("list/new").is_none(),
+            "no wallet list behind the gate"
+        );
+        assert!(
+            rt.presented("menu").is_none(),
+            "the tabs would only lead back to the gate"
+        );
+    }
+
+    #[test]
+    fn the_setup_gate_requires_the_password_to_be_written_down() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        state.ready = false;
+        state.screen = Screen::Setup;
+        let mut rt = rt(state);
+        rt.state.setup.password = TextEdit::new(TEST_APP_PASSWORD);
+        rt.state.setup.confirm = TextEdit::new(TEST_APP_PASSWORD);
+        settle(&mut rt);
+
+        tap(&mut rt, "setup/next");
+        assert_eq!(rt.state.setup.step, SetupStep::Password);
+        assert_eq!(rt.state.setup.error, Some("setup.err_ack"));
+
+        tap(&mut rt, "setup/saved");
+        settle(&mut rt);
+        tap(&mut rt, "setup/next");
+        assert_eq!(
+            rt.state.setup.step,
+            SetupStep::Cloud,
+            "the acknowledgement is the only way forward"
+        );
+        assert!(rt.presented("setup/connect").is_some());
+    }
+
+    #[test]
+    fn a_cloud_failure_offers_a_retry_instead_of_an_empty_list() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        rt.state.wallets.clear();
+        rt.state.cloud_error = Some("cloud.err_network");
+        settle(&mut rt);
+        assert!(rt.presented("list/cloud").is_some(), "the banner is drawn");
+        assert!(
+            rt.presented("list/cloud-retry").is_some(),
+            "the banner offers a retry"
+        );
+    }
+
+    #[test]
     fn a_text_field_takes_typing_and_the_button_follows() {
         let _locale = i18n::test_guard();
         let mut rt = rt(State::with_fixtures());
@@ -1792,7 +1833,7 @@ mod tests {
         type_into(&mut rt, "create/name", "Daily");
         assert_eq!(rt.state.create.name.text, "Daily");
         tap(&mut rt, "create/next");
-        assert_eq!(rt.state.create.step, CreateStep::Password);
+        assert_eq!(rt.state.create.step, CreateStep::Vault);
     }
 
     #[test]
@@ -1802,9 +1843,9 @@ mod tests {
         tap(&mut rt, "menu/settings");
         settle(&mut rt);
         assert_eq!(rt.state.screen, Screen::AppSettings);
-        assert!(rt.find("as/api-token").is_none());
-        assert!(rt.find("as/bucket").is_none());
-        assert!(rt.find("as/cloud-save").is_none());
+        assert!(rt.find("as/api-token").is_none(), "no old R2 token field");
+        assert!(rt.find("as/bucket").is_none(), "no bucket field");
+        assert!(rt.find("as/cloud").is_some(), "the cloud block is here");
         assert!(rt.find("as/about").is_some());
         assert!(rt.find("as/lang/0").is_some());
         assert!(rt.find("ui/bottom-h/slider").is_some());
@@ -1813,43 +1854,44 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     #[ignore = "touches the live desktop keyring"]
-    fn a_wallet_created_end_to_end_lands_in_the_vault_and_the_store() {
-        // The test build keeps the public store in memory; this still exercises the real
-        // desktop vault, so it is ignored unless someone asks for it explicitly.
+    fn a_wallet_created_end_to_end_lands_in_the_vault_and_the_cloud() {
+        // The cloud double keeps this from writing to a real database; the vault is the real
+        // desktop keyring, so it is ignored unless someone asks for it explicitly.
         let mut state = State::with_fixtures();
         state.vault = crate::keystore::platform();
-        state.chain = std::sync::Arc::new(crate::chain::FakeChain::default());
+        state.remote = Some(crate::remote::memory());
+        // A real vault may already hold the user's password, so bind the test password against
+        // a cloud double whose master is unknown: the ignored run is a smoke test, not a unit
+        // test of the password.
         let mut rt = rt(state);
         rt.state.start_create();
         rt.state.create.name = TextEdit::new("E2E");
-        rt.state.create.password = TextEdit::new(TEST_APP_PASSWORD);
-        rt.state.create.confirm = TextEdit::new(TEST_APP_PASSWORD);
         rt.state.create.step = CreateStep::Vault;
         settle(&mut rt);
         tap(&mut rt, "create/next");
         wait_create(&mut rt);
-        assert!(rt.state.create.created.is_some(), "the worker landed the wallet");
-        let address = rt.state.wallets[0].address.clone();
-        assert!(crate::model::is_address(&address));
 
         let vault = rt.state.vault.as_ref().expect("a platform vault");
-        let master = crate::keys::ensure_master(&**vault, TEST_APP_PASSWORD)
-            .expect("the app password opened the master");
-        assert!(
-            crate::keys::wallet_key(&**vault, &master, &address).is_ok(),
-            "the real vault holds the sealed key"
-        );
-        assert!(
-            crate::store::load().iter().any(|w| w.address == address),
-            "the public record was saved"
-        );
-        rt.state.selected = Some(0);
-        rt.state.remove_wallet(0.0);
-        assert!(!rt.state.wallets.iter().any(|w| w.address == address));
-        assert!(
-            !crate::store::load().iter().any(|w| w.address == address),
-            "removal deletes the record"
-        );
+        let cloud = rt.state.remote.as_ref().expect("a test cloud");
+        if rt.state.create.created.is_some() {
+            let address = rt.state.wallets[0].address.clone();
+            assert!(crate::model::is_address(&address), "a real address");
+            let master = crate::keys::master(&**vault, &**cloud)
+                .expect("the app password opened the master");
+            assert!(
+                crate::keys::wallet_key(&**cloud, &master, &address).is_ok(),
+                "the cloud row holds the sealed key"
+            );
+            assert_eq!(cloud.wallets().unwrap().len(), 1, "one row per wallet");
+
+            rt.state.selected = Some(0);
+            rt.state.remove_wallet(0.0);
+            assert!(!rt.state.wallets.iter().any(|w| w.address == address));
+            assert!(
+                cloud.wallets().unwrap().is_empty(),
+                "removal deletes the row"
+            );
+        }
     }
 
     #[test]

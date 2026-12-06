@@ -2,10 +2,12 @@
 
 A cross-platform Rune app (Windows, Linux, macOS, iOS, Android): plain Rust views, GPU-rendered,
 checked headlessly. It draws a **single-signature Polygon PoS wallet** in a fixed 390 × 844 phone
-frame (centred, not resizable). Each wallet is one EOA; its key is sealed with the one app-wide
-password and stored in the operating system's key vault. Sending, showing the key QR and writing
-a backup each ask for that password, and the raw key exists only in a zeroizing buffer for that
-operation. The backup is a standard Ethereum keystore JSON. This file is about **this** app; the framework it compiles
+frame (centred, not resizable). Each wallet is one EOA. Every wallet row — its sealed key and its
+sealed profile — lives in a **Cloudflare D1 database this client reads and writes directly**, with
+no worker in between. The two secrets that make that possible, the wallet password and the
+Cloudflare API token, are stored in the operating system's key vault, which is also the app's
+encryption layer; the setup gate refuses to run without both. The raw key exists only in a
+zeroizing buffer for one operation. The backup is a standard Ethereum keystore JSON. This file is about **this** app; the framework it compiles
 against is the pinned Rune checkout (see **Finding Rune answers**), with `crates/rune/README.md`
 and `examples/` for the framework, and `crates/rune-kit/README.md` for components.
 
@@ -79,14 +81,15 @@ src/ui/mod.rs    shared chrome: screen, header, menu, card, input, notice, sheet
 src/ui/*.rs      one file per screen group: list, create, home, backup, settings, icons
 src/app.rs       the state machine: Screen/Menu, wizard steps, send stages, tick(clock, tx)
 src/model.rs     pure types + formatting (no Rune types): Network, Asset, Wallet, amounts
-src/keystore.rs  the only key store: Vault trait + platform backends for sealed records; no file fallback
-src/keys.rs      app-level master/wallet keys over the vault; create, open, change password
+src/keystore.rs  the only secret store: Vault trait + platform backends for the password and token
+src/keys.rs      the password envelope and wallet rows over the vault and the cloud store
 src/seal.rs      app-password envelope: Argon2id + XChaCha20-Poly1305; no Rune types
 src/backup.rs    standard Ethereum keystore v3 JSON export/read and destination; no Rune types
 src/evm.rs       secp256k1 address derivation, Keccak, RLP, EIP-1559 and ERC-20 calldata
 src/chain.rs     Polygon JSON-RPC: balances, nonce, fees, gas estimate, activity, broadcast, receipt
-src/store.rs     public wallet records on disk (address, name, cached activity); no keys
-src/prefs.rs     remembered language, bottom-bar layout and the password_set flag; no keys
+src/remote.rs    the cloud store: Cloudflare D1 over its REST API, no worker
+src/store.rs     the wallet profile codec (name, cached balances and activity); no keys
+src/prefs.rs     remembered language, bottom-bar layout and the Cloudflare account/database ids
 src/theme.rs     AppTheme (dark/light), Kit, metrics, gradients
 src/i18n.rs      t!/tn!/tf over the catalogs, process-wide locale, test_guard
 build.rs         locales/app/*.json → OUT_DIR/locales.rs; fails on a missing key or placeholder
@@ -236,29 +239,40 @@ right.
   one signature. There is no Safe, no owner list, no threshold, no pairing, no second signer and
   no downgrade switch. Never add a multisig mode or a "confirm on another device" step to this
   app; a user who needs that uses a dedicated multisig wallet instead.
-- **One app-wide password, one sealed record per wallet.** The password derives an Argon2id key
-  that seals a random master; the master seals every wallet key. `keystore::Vault` stores only
-  those opaque records (the system vault, or Android Keystore wrapping a sandbox record). There is
-  no file fallback: a target without a vault returns `VaultError::Unavailable`. The password is
-  entered at creation, before sending, before showing the QR and before writing a backup; the key
-  only exists inside a `Zeroizing` buffer for that operation. `BackupForm.secret` is a
-  `Zeroizing<String>` cleared by every route out of the screen. Forgetting the password is
-  permanent: there is no reset. Changing it re-seals the master only; backups already made keep
-  the old password.
-- **The QR is the raw key; the backup is a standard keystore.** Once the password gate passes, the
-  QR contains `0x` + 64 hex and any EVM wallet can import it, so the screen must warn that anyone
-  who sees it controls the wallet. The file path writes a standard Ethereum keystore v3 JSON
+- **One wallet password, one sealed row per wallet.** The password derives an Argon2id key that
+  seals a random master; the master seals every wallet's key and its profile. The two secrets —
+  password and API token — are stored as opaque records in `keystore::Vault` (the system vault, or
+  Android Keystore wrapping a sandbox record) and are **not** wrapped again by an app-level key:
+  that key would have to live on the same device, so it would add nothing while pretending to add
+  a layer. There is no file fallback: a target without a vault returns `VaultError::Unavailable`
+  and the setup gate stays shut. The password is asked once at setup and then read from the vault;
+  the raw key exists only inside a `Zeroizing` buffer for one signature, QR or backup.
+  `BackupForm.secret` is a `Zeroizing<String>` cleared by every route out of the screen.
+  Forgetting the password is permanent: there is no reset, which is why setup requires an explicit
+  "I saved it" acknowledgement before it will continue. Changing it re-seals the one master
+  record; backups already made keep the old password.
+- **The QR is the raw key; the backup is a standard keystore.** Once the vault has opened the row,
+  the QR contains `0x` + 64 hex and any EVM wallet can import it, so the screen must warn that
+  anyone who sees it controls the wallet. The file path writes a standard Ethereum keystore v3 JSON
   (PBKDF2-HMAC-SHA256 + AES-128-CTR + Keccak MAC) encrypted with the same app password, so
   MetaMask/Geth and similar wallets can import it. A private key must never reach a file,
   application directory, environment variable, plaintext `Debug`, log or network payload by any
   other path.
-- **No relay, no cloud, no restore flow.** There is no Worker, no Cloudflare/R2, no CF token field
-  and no upload: the backup is written to the local disk and the user decides where it goes.
-  There is no key escrow and no in-app restore page yet; importing the keystore is future work.
-  Removing a wallet deletes its record from the vault and is final; the copy must say so before
-  the confirmation, and it must not imply that the app keeps a copy. Do not reintroduce cloud sync
-  or a "convenience" export outside the backup screen.
-- **One signing path, one broadcast.** compose → review → password-unlocked signature → broadcast →
+- **The cloud is the only wallet store, and this client is the only client.** Wallet rows live in
+  Cloudflare D1 and are reached with `src/remote.rs`: one statement per request, no Worker and no
+  relay. The API token is the account's D1 credential — it can read, rewrite and delete every row
+  — so it lives in the vault and nowhere else, and only the envelope in `src/seal.rs` keeps the
+  keys unreadable to it. Consequences that are part of the design, not bugs:
+  - A write that loses a race must lose loudly: every upsert carries a revision guard. Never
+    replace it with a read-modify-write.
+  - D1 has no cross-request transaction, so one wallet is exactly one row and one statement.
+  - D1 Time Travel keeps deleted rows for about 30 days, so "removed" means "removed from this
+    app", never "gone from Cloudflare". The copy must not claim the cloud keeps no copy.
+  - There is no local wallet list, relay or hidden server to fall back to: a launch without the
+    cloud shows the error banner and a Retry.
+  The backup file is still written to local disk and the user decides where it goes; there is
+  still no in-app restore page (importing the keystore is future work) and no key escrow.
+- **One signing path, one broadcast.** compose → review → vault-opened signature → broadcast →
   sent → receipt, in that order. A worker thread (`run_send` in `src/app.rs`) performs the key
   and network calls and reports through a channel; `tick` applies the result. The sign button
   disappears the moment signing starts. Never render "signed", "broadcast", "sent" or
@@ -385,16 +399,18 @@ right.
   (0.75 s / 0.85 s) and the minute that ages "3 minutes ago".
 - Timers use `tx.wake_at(..)`; handle the wake in `tick`. No `sleep`, no background thread that
   mutates state directly.
-- Public records and preferences are written by one lazily started worker in send order, so a
-  refresh that lands after a rename cannot restore the old name on disk. An action whose toast
-  reports the save waits for its acknowledgement; a cache write queued from `tick` never makes
-  a frame wait for the filesystem. Every scene fixture sets `State::is_scene`, which makes those
-  writes no-ops: `--scene` runs in a normal window, and its placeholder must never overwrite real
-  records or settings.
+- Wallet profiles and preferences are written by one lazily started worker in send order, so a
+  refresh that lands after a rename cannot restore the old name in the cloud. The worker
+  re-derives the master and seals the profile itself, so a plaintext name never leaves the
+  process. An action whose toast reports the save waits for its acknowledgement; a cache write
+  queued from `tick` never makes a frame wait for Cloudflare. Every scene fixture sets
+  `State::is_scene`, which makes those writes no-ops: `--scene` runs in a normal window, and its
+  placeholder must never overwrite real rows or settings.
 - `now_ms()` is refreshed by `tick` once a second; `view` uses `s.now`, never the clock.
-- Startup work (locale detection, loading the public wallet records) belongs in `State::default`
-  or `on_ready`, never in `view`. The key vault and Polygon are touched only from handlers or
-  worker threads, never during a frame. An update that is not frame 1's state lands with
+- Startup work belongs in `State::default` (locale and the vault check, which decides whether
+  the setup gate is drawn) or `on_ready` (the first cloud read, skipped by headless scene runs),
+  never in `view`. The key vault and Polygon are touched only from handlers or worker threads,
+  never during a frame. An update that is not frame 1's state lands with
   `Tx::instant()`.
 - `poll` runs before input and again after every non-`live_only` handler, alternating with input
   it queues, up to four follow-up rounds; a handler's write is visible in the same frame. A
@@ -500,8 +516,9 @@ accessibility names; a visible label is a real `Field` label, not a placeholder 
 - `rt.set_viewport((w, h), scale)` resizes without rebuilding: a scale or viewport assertion is
   a second frame, not a second runtime. Keep the `--scale 2` snapshot in mind when asserting pixels.
 - Guard any process-wide global (cache, session) with a `Mutex`; parallel tests share it.
-- The test build keeps the public wallet store in memory (`store::memory`), so a test can never
-  rewrite the developer's `wallets.json`; test the file format through `save_to`/`load_from`.
+- The test build keeps the cloud store in memory (`remote::memory`) and the vault in memory, so a
+  test can never reach the developer's real database or keyring. `keys::bind` installs the test
+  password and `install_key` writes one sealed row; a test that signs must do both.
 - Locale is process-wide: take `i18n::test_guard()` in every test that reads or writes it, and
   restore English when the test ends.
 - `every_screen_has_a_scene_that_renders` requires every `SCENES` entry to render; add a scene
@@ -522,6 +539,16 @@ that do not go here, one line naming the file that proves them. Never write into
 **Framework fixes**. If a skill / workflow doc for Rune exists, update it too.
 Checked against `5df9b6d` (2026-12-05); re-verify with **Finding Rune answers** after a bump.
 
+- **The D1 REST API takes one statement per request and has no cross-request transaction.**
+  `POST /accounts/{account}/d1/database/{db}/query` with `{"sql": "...", "params": [...]}`;
+  `params` are JSON scalars, so a sealed record travels as hex. `meta.changes` is how a guarded
+  upsert reports that it lost. (`src/remote.rs`)
+- **A Cloudflare API token with D1 Edit is account-level database admin.** Scope it to the one
+  database and nothing else; anyone holding it can read, rewrite or delete every row. That is the
+  accepted trade of the no-worker design, and it is why the token never leaves the vault.
+- **D1 Time Travel restores a database to any minute in the last 30 days**, so a deleted row is
+  not gone from Cloudflare. Say "removed", not "unrecoverable". (`developers.cloudflare.com` →
+  D1 → Time Travel)
 - **`poll` runs before input and again after every non-`live_only` handler** (alternating with any
   input it queues, up to four follow-up rounds), so a handler's write is in the same frame's view.
   A `live_only` handler runs no follow-up poll; call `Tx::request_poll()` if the view reads the

@@ -1,9 +1,12 @@
-//! The only key store: the operating system's protected key vault.
+//! The only secret store: the operating system's protected key vault.
 //!
-//! The vault holds no raw secp256k1 keys. [`crate::keys`] seals every wallet key under a
-//! random master key and stores only the sealed record here; the master itself is sealed by the
-//! app-wide password. That keeps the platform protection (Keychain, Credential Manager, Secret
-//! Service, Android Keystore) while the password adds a second layer:
+//! Two secrets live here and nowhere else: the app-wide password and the Cloudflare API token.
+//! They are stored as opaque bytes, so the platform layer (Keychain, Credential Manager, Secret
+//! Service, Android Keystore) does the at-rest encryption. Wallet keys do **not** live here any
+//! more: [`crate::keys`] seals them under a master key and writes them to the cloud database,
+//! and only the password in this vault can open that master.
+//!
+//! | Target  | Vault                                                |
 //!
 //! | Target  | Vault                                                |
 //! |---------|------------------------------------------------------|
@@ -13,12 +16,10 @@
 //! | iOS     | Keychain (via the same keychain store)               |
 //! | Android | Android Keystore (record wrapped by Keystore)        |
 //!
-//! There is deliberately **no filesystem fallback for a key record**. If a target cannot offer a
-//! vault, it reports [`VaultError::Unavailable`] and the app refuses the action rather than
-//! storing the record somewhere weaker.
-//!
-//! A record is an opaque byte string. The master is stored under [`MASTER_ACCOUNT`]; wallet
-//! records use their `0x…` address.
+//! There is deliberately **no filesystem fallback**. If a target cannot offer a vault, it
+//! reports [`VaultError::Unavailable`] and the app refuses to run: a device without a vault can
+//! neither keep the password nor keep the token, and this app will not write either in the
+//! clear.
 
 #[cfg(test)]
 use std::sync::Mutex;
@@ -28,8 +29,10 @@ use zeroize::Zeroizing;
 
 /// The service name every platform backend uses for this app.
 pub const SERVICE: &str = "polygon-wallet";
-/// The vault account that holds the password-sealed master key.
-pub const MASTER_ACCOUNT: &str = "@app-master";
+/// The vault account that holds the app-wide password that seals the cloud master key.
+pub const PASSWORD_ACCOUNT: &str = "@app-password";
+/// The vault account that holds the Cloudflare API token.
+pub const TOKEN_ACCOUNT: &str = "@cf-token";
 
 /// Why a vault operation did not happen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,7 +57,10 @@ pub trait Vault: Send + Sync {
     /// Reads the record for `account` into a zeroizing buffer.
     fn load(&self, account: &str) -> Result<Zeroizing<Vec<u8>>, VaultError>;
 
-    /// Deletes the record for `account`. Irreversible.
+    /// Deletes the record for `account`. Irreversible. Nothing in the running app removes a
+    /// secret yet — setup only writes — but the platform backends implement it and a "forget this
+    /// device" action is the obvious caller.
+    #[allow(dead_code)]
     fn remove(&self, account: &str) -> Result<(), VaultError>;
 }
 
@@ -279,8 +285,11 @@ mod tests {
     }
 
     #[test]
-    fn the_master_account_is_not_an_address() {
-        assert!(MASTER_ACCOUNT.starts_with('@'));
-        assert!(!crate::model::is_address(MASTER_ACCOUNT));
+    fn the_secret_accounts_are_not_addresses() {
+        for account in [PASSWORD_ACCOUNT, TOKEN_ACCOUNT] {
+            assert!(account.starts_with('@'));
+            assert!(!crate::model::is_address(account));
+        }
+        assert_ne!(PASSWORD_ACCOUNT, TOKEN_ACCOUNT);
     }
 }

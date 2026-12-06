@@ -20,6 +20,7 @@ pub mod icons;
 pub mod list;
 pub mod password;
 pub mod settings;
+pub mod setup;
 
 // ------------------------------------------------------------------- type
 
@@ -807,6 +808,22 @@ pub fn screen(
     body: El,
     footer: Option<El>,
 ) -> El {
+    frame(screen, t, top, body, footer).child(bottom_menu(s, t))
+}
+
+/// The same frame without the bottom menu: the setup gate owns the window before either tab
+/// has anything to show, so a tab that only leads back to the gate is not drawn.
+pub fn gate_screen(
+    screen: &'static str,
+    t: &AppTheme,
+    top: El,
+    body: El,
+    footer: Option<El>,
+) -> El {
+    frame(screen, t, top, body, footer)
+}
+
+fn frame(screen: &'static str, t: &AppTheme, top: El, body: El, footer: Option<El>) -> El {
     let mut root = col()
         .key(format!("screen/{screen}"))
         .w_full()
@@ -818,5 +835,5 @@ pub fn screen(
     if let Some(footer) = footer {
         root = root.child(footer);
     }
-    root.child(bottom_menu(s, t))
+    root
 }

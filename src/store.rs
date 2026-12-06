@@ -1,8 +1,12 @@
-//! Public wallet records on disk: the name, address and last-seen balances/activity.
+//! The wallet profile codec: the part of a wallet row that is not the key.
 //!
-//! No key material is stored here and there is no file fallback for keys: a vault-less target
-//! cannot create a wallet. This file is only the convenience layer that keeps the wallet list
-//! across launches.
+//! A row in the cloud database holds two independently sealed records. The key record is 32
+//! secret bytes; this file is the other one, a JSON profile with the name, the creation time and
+//! the cached balances/activity. It is sealed too, so the database never shows a wallet label to
+//! anyone who holds only the API token.
+//!
+//! No key material is ever part of a profile. This module also owns the app's data directory and
+//! the atomic-write helper the preferences file uses.
 
 use std::fs;
 use std::io;
@@ -13,9 +17,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{Asset, Transfer, Wallet};
 
+/// The JSON that goes into the profile slot. Field names are local to this encryption envelope,
+/// so they can change with the code: no other wallet reads it.
 #[derive(Serialize, Deserialize)]
-struct StoredWallet {
-    address: String,
+struct Profile {
     name: String,
     created_at: i64,
     #[serde(default)]
@@ -35,7 +40,8 @@ struct StoredTransfer {
 }
 
 /// The app's own data directory: `~/.local/share/polygon-wallet` on Linux, the platform
-/// equivalent elsewhere. Public wallet records and non-secret preferences live here.
+/// equivalent elsewhere. Only non-secret preferences live here now; wallet records are in the
+/// cloud.
 #[cfg(all(not(test), not(target_os = "android")))]
 pub fn data_dir() -> Option<PathBuf> {
     directories::ProjectDirs::from("", "", "polygon-wallet")
@@ -67,88 +73,51 @@ pub fn data_dir() -> Option<PathBuf> {
     None
 }
 
-/// `wallets.json` inside [`data_dir`].
-#[allow(dead_code)]
-pub fn path() -> Option<PathBuf> {
-    data_dir().map(|dir| dir.join("wallets.json"))
-}
-
-/// Tests must never read or write the developer's real wallet list, so the test build keeps
-/// the store in memory. The file format itself is covered by `save_to`/`load_from` tests.
-#[cfg(test)]
-mod memory {
-    use std::sync::Mutex;
-
-    use super::Wallet;
-
-    static WALLETS: Mutex<Vec<Wallet>> = Mutex::new(Vec::new());
-
-    pub fn load() -> Vec<Wallet> {
-        WALLETS.lock().expect("test store lock").clone()
-    }
-
-    pub fn save(wallets: &[Wallet]) {
-        *WALLETS.lock().expect("test store lock") = wallets.to_vec();
-    }
-}
-
-#[cfg(test)]
-#[allow(dead_code)]
-pub fn load() -> Vec<Wallet> {
-    memory::load()
-}
-
-#[cfg(not(test))]
-#[allow(dead_code)]
-pub fn load() -> Vec<Wallet> {
-    match path() {
-        Some(path) => load_from(&path).unwrap_or_default(),
-        None => Vec::new(),
-    }
-}
-
-#[cfg(test)]
-pub fn save(wallets: &[Wallet]) -> Result<(), io::Error> {
-    memory::save(wallets);
-    Ok(())
-}
-
-#[cfg(not(test))]
-pub fn save(wallets: &[Wallet]) -> Result<(), io::Error> {
-    match path() {
-        Some(path) => save_to(&path, wallets),
-        None => Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            "no application data directory",
-        )),
-    }
-}
-
-fn load_from(path: &Path) -> Result<Vec<Wallet>, io::Error> {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(error),
+/// The profile half of a wallet row, ready to be sealed.
+pub fn encode(wallet: &Wallet) -> String {
+    let profile = Profile {
+        name: wallet.name.clone(),
+        created_at: wallet.created_at,
+        balances: wallet.balances.map(|value| value.to_string()),
+        transfers: wallet.transfers.iter().map(transfer_to).collect(),
     };
-    let stored: Vec<StoredWallet> = serde_json::from_str(&text)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    Ok(stored.into_iter().filter_map(wallet_from).collect())
+    serde_json::to_string(&profile).unwrap_or_default()
 }
 
-fn save_to(path: &Path, wallets: &[Wallet]) -> Result<(), io::Error> {
-    let stored: Vec<StoredWallet> = wallets.iter().map(wallet_to).collect();
-    let text = serde_json::to_string_pretty(&stored)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    write_atomic(path, &text)
+/// Rebuilds a wallet from its address and the opened profile. An unreadable profile is dropped
+/// rather than drawn as half a wallet: the key record is still intact, so the address can be
+/// recovered with a fresh profile.
+pub fn decode(address: &str, text: &str) -> Option<Wallet> {
+    if !crate::model::is_address(address) {
+        return None;
+    }
+    let profile: Profile = serde_json::from_str(text).ok()?;
+    let balances = [
+        profile.balances[0].parse().unwrap_or(0),
+        profile.balances[1].parse().unwrap_or(0),
+        profile.balances[2].parse().unwrap_or(0),
+    ];
+    let transfers = profile
+        .transfers
+        .into_iter()
+        .filter_map(transfer_from)
+        .collect();
+    Some(Wallet {
+        // Keys are stored under the lower-case address, so normalise on the way in.
+        address: address.to_ascii_lowercase(),
+        name: profile.name,
+        created_at: profile.created_at,
+        balances,
+        transfers,
+    })
 }
 
 /// Writes a file beside its target and renames it into place, so a crash cannot leave half a
-/// document. Shared with the preferences file.
+/// document. Used by the preferences file.
 pub(crate) fn write_atomic(path: &Path, text: &str) -> Result<(), io::Error> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    // Write beside the target and rename, so a crash cannot leave half a wallet list.
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let nonce = NEXT.fetch_add(1, Ordering::Relaxed);
     let temp = path.with_extension(format!("json.tmp-{}", nonce));
@@ -162,63 +131,31 @@ pub(crate) fn write_atomic(path: &Path, text: &str) -> Result<(), io::Error> {
     }
 }
 
-fn wallet_to(wallet: &Wallet) -> StoredWallet {
-    StoredWallet {
-        address: wallet.address.clone(),
-        name: wallet.name.clone(),
-        created_at: wallet.created_at,
-        balances: wallet.balances.map(|value| value.to_string()),
-        transfers: wallet
-            .transfers
-            .iter()
-            .map(|transfer| StoredTransfer {
-                hash: transfer.hash.clone(),
-                counterparty: transfer.counterparty.clone(),
-                asset: transfer.asset.index() as u8,
-                amount: transfer.amount.to_string(),
-                at: transfer.at,
-                incoming: transfer.incoming,
-            })
-            .collect(),
+fn transfer_to(transfer: &Transfer) -> StoredTransfer {
+    StoredTransfer {
+        hash: transfer.hash.clone(),
+        counterparty: transfer.counterparty.clone(),
+        asset: transfer.asset.index() as u8,
+        amount: transfer.amount.to_string(),
+        at: transfer.at,
+        incoming: transfer.incoming,
     }
 }
 
-fn wallet_from(stored: StoredWallet) -> Option<Wallet> {
-    if !crate::model::is_address(&stored.address) {
-        return None;
-    }
-    let balances = [
-        stored.balances[0].parse().unwrap_or(0),
-        stored.balances[1].parse().unwrap_or(0),
-        stored.balances[2].parse().unwrap_or(0),
-    ];
-    let transfers = stored
-        .transfers
-        .into_iter()
-        .filter_map(|transfer| {
-            let asset = match transfer.asset {
-                0 => Asset::Pol,
-                1 => Asset::Usdt,
-                2 => Asset::Usdc,
-                _ => return None,
-            };
-            Some(Transfer {
-                hash: transfer.hash,
-                counterparty: transfer.counterparty,
-                asset,
-                amount: transfer.amount.parse().ok()?,
-                at: transfer.at,
-                incoming: transfer.incoming,
-            })
-        })
-        .collect();
-    Some(Wallet {
-        // Keys are stored in the vault under the lower-case address, so normalise on load.
-        address: stored.address.to_ascii_lowercase(),
-        name: stored.name,
-        created_at: stored.created_at,
-        balances,
-        transfers,
+fn transfer_from(stored: StoredTransfer) -> Option<Transfer> {
+    let asset = match stored.asset {
+        0 => Asset::Pol,
+        1 => Asset::Usdt,
+        2 => Asset::Usdc,
+        _ => return None,
+    };
+    Some(Transfer {
+        hash: stored.hash,
+        counterparty: stored.counterparty,
+        asset,
+        amount: stored.amount.parse().ok()?,
+        at: stored.at,
+        incoming: stored.incoming,
     })
 }
 
@@ -226,19 +163,8 @@ fn wallet_from(stored: StoredWallet) -> Option<Wallet> {
 mod tests {
     use super::*;
 
-    fn temp_path() -> PathBuf {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        std::env::temp_dir().join(format!(
-            "polygon-wallet-store-{}-{}.json",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ))
-    }
-
-    #[test]
-    fn a_wallet_list_round_trips_without_key_material() {
-        let path = temp_path();
-        let wallet = Wallet {
+    fn wallet() -> Wallet {
+        Wallet {
             address: "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf".into(),
             name: "Daily".into(),
             created_at: 123,
@@ -251,27 +177,24 @@ mod tests {
                 at: 99,
                 incoming: true,
             }],
-        };
-        save_to(&path, std::slice::from_ref(&wallet)).unwrap();
-        let loaded = load_from(&path).unwrap();
-        assert_eq!(loaded.len(), 1);
-        assert_eq!(loaded[0].name, "Daily");
-        assert_eq!(loaded[0].balances, [1, 2, 3]);
-        assert_eq!(loaded[0].transfers.len(), 1);
-        let text = fs::read_to_string(&path).unwrap();
-        assert!(
-            !text.contains("private"),
-            "no key field in the store: {text}"
-        );
-        fs::remove_file(&path).unwrap();
+        }
     }
 
     #[test]
-    fn a_missing_file_is_an_empty_list_and_a_broken_one_is_ignored_by_load() {
-        let path = temp_path();
-        assert!(load_from(&path).unwrap().is_empty());
-        fs::write(&path, "not json").unwrap();
-        assert!(load_from(&path).is_err());
-        fs::remove_file(&path).unwrap();
+    fn a_profile_round_trips_without_key_material() {
+        let source = wallet();
+        let json = encode(&source);
+        assert!(!json.contains("private"), "no key field in the profile: {json}");
+        let loaded = decode(&source.address, &json).expect("profile decodes");
+        assert_eq!(loaded.name, "Daily");
+        assert_eq!(loaded.balances, [1, 2, 3]);
+        assert_eq!(loaded.transfers.len(), 1);
+        assert_eq!(loaded.address, source.address);
+    }
+
+    #[test]
+    fn a_broken_or_foreign_profile_is_dropped() {
+        assert!(decode("0xnot-an-address", "{}").is_none());
+        assert!(decode(&wallet().address, "not json").is_none());
     }
 }

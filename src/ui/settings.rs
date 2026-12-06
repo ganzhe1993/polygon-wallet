@@ -72,27 +72,78 @@ pub fn app_settings(s: &State, t: &AppTheme) -> El {
             .child(field_row(s, t, &k, LayoutField::BottomOffset)),
     );
 
+    // --- cloud: the database this device reads and writes directly
+    items.push(ui::section(t, t!("cloud.title")));
+    items.push(
+        ui::card(t)
+            .key("as/cloud")
+            .gap(0.0)
+            .child(kv_row(t, "as/cloud-account", t!("cloud.account"), &s.cf_account))
+            .child(ui::divider(t))
+            .child(kv_row(t, "as/cloud-database", t!("cloud.database"), &s.cf_database))
+            .child(ui::divider(t))
+            .child(ui::nav_row_tx(
+                t,
+                "as/cloud-retry",
+                t!("cloud.reconnect"),
+                if s.loading {
+                    Some(t!("common.working").to_string())
+                } else {
+                    None
+                },
+                |s: &mut State, _tx: &mut rune::Tx| s.retry_cloud(),
+            )),
+    );
+
     // --- security: the one app-wide password
     items.push(ui::section(t, t!("as.security")));
-    items.push(
-        ui::card(t).gap(0.0).child(ui::nav_row_tx(
+    let mut security = ui::card(t).gap(0.0).child(ui::nav_row_tx(
+        t,
+        "as/password",
+        t!("as.app_password"),
+        None,
+        |s: &mut State, _tx: &mut rune::Tx| s.open_password_change(),
+    ));
+    let reveal = if s.revealed_password.is_some() {
+        ui::nav_row_tx(
             t,
-            "as/password",
-            t!("as.app_password"),
-            Some(if s.password_set {
-                t!("as.password_set").to_string()
-            } else {
-                t!("as.password_missing").to_string()
-            }),
-            |s: &mut State, _tx: &mut rune::Tx| {
-                if s.password_set {
-                    s.open_password_change();
-                } else {
-                    s.open_password_setup();
-                }
-            },
-        )),
-    );
+            "as/hide-password",
+            t!("as.hide_password"),
+            None,
+            |s: &mut State, _tx: &mut rune::Tx| s.hide_password(),
+        )
+    } else {
+        ui::nav_row_tx(
+            t,
+            "as/reveal-password",
+            t!("as.reveal_password"),
+            None,
+            |s: &mut State, _tx: &mut rune::Tx| s.reveal_password(),
+        )
+    };
+    security = security.child(ui::divider(t)).child(reveal);
+    items.push(security);
+    if let Some(password) = &s.revealed_password {
+        items.push(
+            ui::card(t)
+                .key("as/password-card")
+                .gap(8.0)
+                .child(
+                    text(t!("as.reveal_note"))
+                        .font(ui::CAPTION_LH)
+                        .color(t.warn)
+                        .w_full()
+                        .wrap(),
+                )
+                .child(
+                    text(password.to_string())
+                        .font(ui::MONO)
+                        .color(t.text)
+                        .w_full()
+                        .wrap_anywhere(),
+                ),
+        );
+    }
 
     // --- about
     items.push(ui::section(t, t!("as.about")));
@@ -138,6 +189,35 @@ pub fn app_settings(s: &State, t: &AppTheme) -> El {
     );
 
     ui::screen(s, "app-settings", t, el(), ui::body(items), None)
+}
+
+/// One read-only cloud fact: the account and the database id. Neither is secret.
+fn kv_row(t: &AppTheme, key: &str, label: impl Into<String>, value: &str) -> El {
+    row()
+        .key(key)
+        .w_full()
+        .min_h(46.0)
+        .gap(10.0)
+        .center_y()
+        .child(
+            text(label.into())
+                .font(ui::BODY)
+                .color(t.text)
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
+        )
+        .child(
+            text(if value.is_empty() {
+                "—".to_string()
+            } else {
+                value.to_string()
+            })
+            .font(ui::MONO)
+            .color(t.muted)
+            .max_w(186.0)
+            .truncate_middle(),
+        )
 }
 
 fn field_row(s: &State, t: &AppTheme, k: &Kit, field: LayoutField) -> El {

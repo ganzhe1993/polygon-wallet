@@ -13,7 +13,13 @@ use crate::ui;
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = cx.system_dark();
     let t = theme(dark);
-    let screen = match s.screen {
+    // The gate owns the window until both secrets exist. It is checked here rather than in
+    // every handler so no screen can be drawn, and no action reached, without them.
+    let screen = if !s.ready {
+        ui::setup::setup(s, &t)
+    } else {
+        match s.screen {
+        Screen::Setup => ui::setup::setup(s, &t),
         Screen::List => ui::list::list(s, &t),
         Screen::Create => ui::create::create(s, &t),
         Screen::Home => ui::home::home(s, &t),
@@ -23,6 +29,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Screen::Backup => ui::backup::backup(s, &t),
         Screen::AppSettings => ui::settings::app_settings(s, &t),
         Screen::Password => ui::password::password(s, &t),
+        }
     };
 
     let mut phone = el().key("phone").w_full().fill(t.bg).child(screen);

@@ -88,12 +88,20 @@ pub fn open_master(record: &[u8], password: &str) -> Result<Zeroizing<[u8; KEY_L
     into_key(plain)
 }
 
-/// Seals one wallet key under `master`. The address is authenticated but not encrypted, so a
-/// record copied to another address fails to open instead of exporting the wrong key.
+/// The two sealed records a wallet row holds. A record sealed for one slot cannot open as
+/// the other, even though both are bound to the same address.
+pub const SLOT_KEY: &str = "key";
+/// The wallet's cached profile (name, balances, last transfers).
+pub const SLOT_PROFILE: &str = "profile";
+
+/// Seals one wallet secret under `master`. The address and the slot are authenticated but not
+/// encrypted, so a record copied to another address or another slot fails to open instead of
+/// exporting the wrong key.
 pub fn seal_wallet(
     master: &[u8; KEY_LEN],
     address: &str,
-    key: &[u8; KEY_LEN],
+    slot: &str,
+    plain: &[u8],
 ) -> Result<Vec<u8>, SealError> {
     let mut nonce = [0u8; NONCE_LEN];
     random_bytes(&mut nonce)?;
@@ -104,15 +112,19 @@ pub fn seal_wallet(
 
     let mut aad = header.clone();
     aad.extend_from_slice(address.as_bytes());
-    seal(master, &nonce, &aad, key, header)
+    aad.push(0);
+    aad.extend_from_slice(slot.as_bytes());
+    seal(master, &nonce, &aad, plain, header)
 }
 
-/// Opens a wallet record made by [`seal_wallet`].
+/// Opens a wallet record made by [`seal_wallet`]. The caller decides how to read the plaintext:
+/// a key is exactly 32 bytes, a profile is the JSON in [`crate::store`].
 pub fn open_wallet(
     master: &[u8; KEY_LEN],
     address: &str,
+    slot: &str,
     record: &[u8],
-) -> Result<Zeroizing<[u8; KEY_LEN]>, SealError> {
+) -> Result<Zeroizing<Vec<u8>>, SealError> {
     if record.len() < WALLET_HEADER + TAG_LEN || &record[..WALLET_MAGIC.len()] != WALLET_MAGIC {
         return Err(SealError::Format);
     }
@@ -123,8 +135,14 @@ pub fn open_wallet(
     let header = &record[..WALLET_HEADER];
     let mut aad = header.to_vec();
     aad.extend_from_slice(address.as_bytes());
-    let plain = open(master, &record[nonce_at..WALLET_HEADER], &aad, &record[WALLET_HEADER..])?;
-    into_key(plain)
+    aad.push(0);
+    aad.extend_from_slice(slot.as_bytes());
+    open(
+        master,
+        &record[nonce_at..WALLET_HEADER],
+        &aad,
+        &record[WALLET_HEADER..],
+    )
 }
 
 /// Whether `record` starts like a sealed master key.
@@ -134,7 +152,10 @@ pub fn is_master_record(record: &[u8]) -> bool {
         && record[MASTER_MAGIC.len()] == VERSION
 }
 
-/// Whether `record` starts like a sealed wallet key.
+/// Whether `record` starts like a sealed wallet key. Records are opened by
+/// [`open_wallet`], which checks the same magic; this predicate is for callers that only need
+/// to classify a row (and for the tests below).
+#[allow(dead_code)]
 pub fn is_wallet_record(record: &[u8]) -> bool {
     record.len() >= WALLET_HEADER + TAG_LEN
         && &record[..WALLET_MAGIC.len()] == WALLET_MAGIC
@@ -228,13 +249,37 @@ mod tests {
     }
 
     #[test]
-    fn a_wallet_record_is_bound_to_its_address() {
-        let record = seal_wallet(&MASTER, ADDRESS, &KEY).unwrap();
+    fn a_wallet_record_is_bound_to_its_address_and_slot() {
+        let record = seal_wallet(&MASTER, ADDRESS, SLOT_KEY, &KEY).unwrap();
         assert!(is_wallet_record(&record));
-        assert_eq!(*open_wallet(&MASTER, ADDRESS, &record).unwrap(), KEY);
         assert_eq!(
-            open_wallet(&MASTER, "0x0000000000000000000000000000000000000002", &record).map(|_| ()),
+            &*open_wallet(&MASTER, ADDRESS, SLOT_KEY, &record).unwrap(),
+            &KEY
+        );
+        assert_eq!(
+            open_wallet(
+                &MASTER,
+                "0x0000000000000000000000000000000000000002",
+                SLOT_KEY,
+                &record
+            )
+            .map(|_| ()),
             Err(SealError::WrongPassword)
+        );
+        // The same ciphertext cannot pass as the money-free profile slot.
+        assert_eq!(
+            open_wallet(&MASTER, ADDRESS, SLOT_PROFILE, &record).map(|_| ()),
+            Err(SealError::WrongPassword)
+        );
+    }
+
+    #[test]
+    fn a_profile_payload_round_trips() {
+        let profile = br#"{"name":"Daily"}"#;
+        let record = seal_wallet(&MASTER, ADDRESS, SLOT_PROFILE, profile).unwrap();
+        assert_eq!(
+            &*open_wallet(&MASTER, ADDRESS, SLOT_PROFILE, &record).unwrap(),
+            profile
         );
     }
 
@@ -260,9 +305,9 @@ mod tests {
 
     #[test]
     fn a_record_from_another_master_does_not_open() {
-        let record = seal_wallet(&MASTER, ADDRESS, &KEY).unwrap();
+        let record = seal_wallet(&MASTER, ADDRESS, SLOT_KEY, &KEY).unwrap();
         assert_eq!(
-            open_wallet(&[0x33; 32], ADDRESS, &record).map(|_| ()),
+            open_wallet(&[0x33; 32], ADDRESS, SLOT_KEY, &record).map(|_| ()),
             Err(SealError::WrongPassword)
         );
     }

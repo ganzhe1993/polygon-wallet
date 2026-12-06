@@ -1,7 +1,8 @@
-//! Preferences that are not wallet data: the chosen language and the bottom-bar layout.
+//! Preferences that are not wallet data: the chosen language, the bottom-bar layout and the
+//! non-secret half of the Cloudflare connection (account id and database id).
 //!
-//! They live beside the public wallet records and never hold key material. The file is small and
-//! user-initiated, so it is written through the same ordered writer as the wallet records rather
+//! They never hold key material: the password and the API token live in the system vault. The
+//! file is small and user-initiated, so it is written through the app's ordered writer rather
 //! than from a frame.
 
 use std::fs;
@@ -22,9 +23,14 @@ pub struct Prefs {
     pub bottom_h: f32,
     #[serde(default)]
     pub bottom_offset: f32,
-    /// Whether an app-wide password has been set on this device. This is public metadata; the
-    /// sealed master record in the key vault remains the authority.
-    pub password_set: bool,
+    /// The Cloudflare account the database belongs to. Public: the API token that can use it is
+    /// in the system vault.
+    #[serde(default)]
+    pub cf_account: String,
+    /// The D1 database id. Public, and only a cache of discovery: when Cloudflare no longer
+    /// knows it, setup finds or creates the database again.
+    #[serde(default)]
+    pub cf_database: String,
 }
 
 fn default_bottom_h() -> f32 {
@@ -37,12 +43,13 @@ impl Default for Prefs {
             locale: String::new(),
             bottom_h: default_bottom_h(),
             bottom_offset: 0.0,
-            password_set: false,
+            cf_account: String::new(),
+            cf_database: String::new(),
         }
     }
 }
 
-/// `prefs.json` in the app's data directory, next to `wallets.json`.
+/// `prefs.json` in the app's data directory.
 pub fn path() -> Option<PathBuf> {
     store::data_dir().map(|dir| dir.join("prefs.json"))
 }
@@ -95,13 +102,14 @@ mod tests {
             locale: "zh-CN".into(),
             bottom_h: 86.0,
             bottom_offset: -4.0,
-            password_set: true,
+            cf_account: "023e105f4ecef8ad9ca31a8372d0c353".into(),
+            cf_database: "8d2f7e2a-0000-4000-8000-000000000000".into(),
         };
         save_to(&path, &prefs).unwrap();
         assert_eq!(load_from(&path), prefs);
         let text = fs::read_to_string(&path).unwrap();
         assert!(
-            !text.contains("private"),
+            !text.contains("private") && !text.contains("token"),
             "no key material in prefs: {text}"
         );
         fs::remove_file(&path).unwrap();

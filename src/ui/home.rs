@@ -2,7 +2,7 @@
 
 use rune::{Align, El, GrowthSpec, TextStyle, col, el, row, text};
 
-use crate::app::{MIN_PASSWORD, SendStage, State};
+use crate::app::{SendStage, State};
 use crate::i18n;
 use crate::model::{self, Asset, SignPhase};
 use crate::t;
@@ -866,20 +866,6 @@ pub fn send(s: &State, t: &AppTheme) -> El {
                 items.push(signing_track(t, s.send.phase));
             } else {
                 items.push(
-                    ui::card(t).gap(12.0).child(ui::labelled(
-                        &k,
-                        t!("password.label"),
-                        ui::input(
-                            &k,
-                            "send/password",
-                            &s.send.password,
-                            |s: &mut State| &mut s.send.password,
-                            t!("password.placeholder"),
-                            true,
-                        ),
-                    )),
-                );
-                items.push(
                     text(t!("send.sign_body"))
                         .font(ui::BODY_LH)
                         .color(t.muted)
@@ -887,12 +873,11 @@ pub fn send(s: &State, t: &AppTheme) -> El {
                         .wrap()
                         .pt(4.0),
                 );
-                let ready = s.send.password.text.chars().count() >= MIN_PASSWORD;
                 footer = Some(ui::footer([ui::primary_tx(
                     t,
                     t!("send.sign"),
                     "send/sign",
-                    ready,
+                    true,
                     |s: &mut State, tx: &mut rune::Tx| s.confirm_send(tx.clock()),
                 )]));
             }

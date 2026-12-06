@@ -1,13 +1,13 @@
-//! Set or change the app-wide password.
+//! Change the app-wide password.
 //!
-//! One password protects every wallet: it opens the master key that seals each private key, and
-//! it is the password of the standard keystore backup. The setup mode also upgrades wallets that
-//! were created before the password model existed; change mode only re-seals the master, so
-//! existing wallets stay readable and backups made earlier keep their old password.
+//! The current password is in the system vault, so it is not asked again: the new one is typed,
+//! and the worker re-seals the one master record in Cloudflare and updates the vault. No wallet
+//! row is rewritten, so every wallet stays readable; backups made earlier keep the old password,
+//! because a backup has to be self-contained on another device.
 
 use rune::{El, col, text};
 
-use crate::app::{MIN_PASSWORD, PasswordMode, State};
+use crate::app::{MIN_PASSWORD, State};
 use crate::i18n;
 use crate::t;
 use crate::theme::AppTheme;
@@ -15,100 +15,77 @@ use crate::ui::{self, icons};
 
 pub fn password(s: &State, t: &AppTheme) -> El {
     let k = crate::theme::kit(t.dark);
-    let mode = s.password_form.mode;
-    let title = match mode {
-        PasswordMode::Set => t!("password.set_title"),
-        PasswordMode::Change => t!("password.change_title"),
-    };
-    let top = ui::header(t, title, !s.password_form.working, None);
+    let top = ui::header(
+        t,
+        t!("password.change_title"),
+        !s.password_form.working,
+        None,
+    );
     let mut items: Vec<El> = Vec::new();
 
     items.push(
-        text(match mode {
-            PasswordMode::Set => t!("password.set_body"),
-            PasswordMode::Change => t!("password.change_body"),
-        })
-        .font(ui::BODY_LH)
-        .color(t.muted)
-        .w_full()
-        .wrap(),
+        text(t!("password.change_body"))
+            .font(ui::BODY_LH)
+            .color(t.muted)
+            .w_full()
+            .wrap(),
     );
 
-    let mut card = ui::card(t).gap(14.0);
-    if mode == PasswordMode::Change {
-        card = card.child(ui::labelled(
-            &k,
-            t!("password.old"),
-            ui::input(
+    items.push(
+        ui::card(t)
+            .gap(14.0)
+            .child(ui::labelled(
                 &k,
-                "password/old",
-                &s.password_form.old,
-                |s: &mut State| &mut s.password_form.old,
-                t!("password.placeholder"),
-                true,
-            ),
-        ));
-    }
-    card = card
-        .child(ui::labelled(
-            &k,
-            t!("password.label"),
-            ui::input(
+                t!("password.label"),
+                ui::input(
+                    &k,
+                    "password/new",
+                    &s.password_form.new,
+                    |s: &mut State| &mut s.password_form.new,
+                    t!("password.new_placeholder"),
+                    true,
+                ),
+            ))
+            .child(ui::labelled(
                 &k,
-                "password/new",
-                &s.password_form.new,
-                |s: &mut State| &mut s.password_form.new,
-                if mode == PasswordMode::Set {
-                    t!("password.new_placeholder")
-                } else {
-                    t!("password.placeholder")
-                },
-                true,
-            ),
-        ))
-        .child(ui::labelled(
-            &k,
-            t!("password.confirm"),
-            ui::input(
-                &k,
-                "password/confirm",
-                &s.password_form.confirm,
-                |s: &mut State| &mut s.password_form.confirm,
-                t!("password.placeholder"),
-                true,
-            ),
-        ))
-        .child(
-            col()
-                .w_full()
-                .gap(4.0)
-                .child(
-                    text(i18n::tf(
-                        "password.rule",
-                        &[("n", &MIN_PASSWORD.to_string())],
-                    ))
-                    .font(ui::CAPTION_LH)
-                    .color(t.faint)
+                t!("password.confirm"),
+                ui::input(
+                    &k,
+                    "password/confirm",
+                    &s.password_form.confirm,
+                    |s: &mut State| &mut s.password_form.confirm,
+                    t!("password.placeholder"),
+                    true,
+                ),
+            ))
+            .child(
+                col()
                     .w_full()
-                    .wrap(),
-                )
-                .child(
-                    text(t!("password.scope"))
+                    .gap(4.0)
+                    .child(
+                        text(i18n::tf(
+                            "password.rule",
+                            &[("n", &MIN_PASSWORD.to_string())],
+                        ))
                         .font(ui::CAPTION_LH)
                         .color(t.faint)
                         .w_full()
                         .wrap(),
-                ),
-        );
-    items.push(card);
+                    )
+                    .child(
+                        text(t!("password.scope"))
+                            .font(ui::CAPTION_LH)
+                            .color(t.faint)
+                            .w_full()
+                            .wrap(),
+                    ),
+            ),
+    );
 
     items.push(ui::notice(
         t,
         icons::alert(15.0, t.warn),
-        match mode {
-            PasswordMode::Set => t!("create.password_warning"),
-            PasswordMode::Change => t!("password.change_note"),
-        },
+        t!("password.change_note"),
     ));
 
     if let Some(error) = s.password_form.error {
@@ -125,15 +102,12 @@ pub fn password(s: &State, t: &AppTheme) -> El {
     let valid = !s.password_form.working
         && s.password_form.new.text.chars().count() >= MIN_PASSWORD
         && s.password_form.new.text == s.password_form.confirm.text
-        && (mode == PasswordMode::Set || !s.password_form.old.text.is_empty())
         && s.vault.is_some();
     items.push(ui::footer([
         ui::primary(
             t,
             if s.password_form.working {
                 t!("common.working")
-            } else if mode == PasswordMode::Set {
-                t!("password.set_action")
             } else {
                 t!("password.change_action")
             },

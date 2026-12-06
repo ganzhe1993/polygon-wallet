@@ -29,7 +29,6 @@
 //! The QR path does not use this file: it shows the raw key, because the other device scans it
 //! directly. Both paths live behind the same app-password gate in `ui::backup`.
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use aes::Aes128;

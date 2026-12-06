@@ -15,8 +15,10 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::backup::{self, BackupError};
 use crate::chain::{self, ActivityCursor, ActivityPage, Chain, ChainError, Fees, Snapshot};
 use crate::keys::{self, KeyError};
-use crate::keystore::{self, Vault};
+use crate::keystore::{self, Vault, VaultError};
 use crate::model::{self, Asset, Network, SendFailure, SignPhase, Transfer, Wallet};
+use crate::remote::{self, Remote, RemoteError};
+use crate::store;
 
 /// A native POL transfer costs about this much gas.
 pub const NATIVE_GAS: u64 = 21_000;
@@ -27,6 +29,8 @@ pub const TOKEN_GAS: u64 = 65_000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Screen {
+    /// The gate that owns the first launch: set the app password and connect Cloudflare.
+    Setup,
     List,
     Create,
     Home,
@@ -60,20 +64,19 @@ impl Menu {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CreateStep {
     Name,
-    Password,
     Vault,
     Progress,
     Done,
 }
 
 impl CreateStep {
-    /// 1-based position among the three input steps, for "Step n of 3".
+    /// 1-based position among the input steps, for "Step n of 2". The password is set once by
+    /// the setup gate, so creating a wallet no longer asks for it.
     pub fn number(self) -> usize {
         match self {
             CreateStep::Name => 1,
-            CreateStep::Password => 2,
-            CreateStep::Vault => 3,
-            CreateStep::Progress | CreateStep::Done => 3,
+            CreateStep::Vault => 2,
+            CreateStep::Progress | CreateStep::Done => 2,
         }
     }
 }
@@ -88,9 +91,6 @@ pub enum Phase {
 pub struct CreateForm {
     pub step: CreateStep,
     pub name: TextEdit,
-    /// The app-wide password, typed once for the new (or another) wallet.
-    pub password: TextEdit,
-    pub confirm: TextEdit,
     pub error: Option<&'static str>,
     /// `(key, address)`, as the progress screen lists them.
     pub phases: [Phase; 2],
@@ -102,8 +102,6 @@ impl Default for CreateForm {
         Self {
             step: CreateStep::Name,
             name: TextEdit::new(""),
-            password: TextEdit::new(""),
-            confirm: TextEdit::new(""),
             error: None,
             phases: [Phase::Pending, Phase::Pending],
             created: None,
@@ -125,8 +123,6 @@ pub struct SendForm {
     pub asset: Asset,
     pub to: TextEdit,
     pub amount: TextEdit,
-    /// The app-wide password, asked on the review step and cleared before signing.
-    pub password: TextEdit,
     pub phase: SignPhase,
     pub hash: String,
     /// `None` while the broadcast is waiting for its first receipt; `Some(true)` after a
@@ -141,7 +137,6 @@ impl Default for SendForm {
             asset: Asset::Pol,
             to: TextEdit::new(""),
             amount: TextEdit::new(""),
-            password: TextEdit::new(""),
             phase: SignPhase::Signing,
             hash: String::new(),
             confirmed: None,
@@ -161,8 +156,6 @@ pub enum BackupStage {
 /// 备份页的临时表单。私钥只在二维码这一步以 `Zeroizing` 字符串存在，离开或返回时清空。
 pub struct BackupForm {
     pub stage: BackupStage,
-    /// The app-wide password, asked once for the QR or the file.
-    pub password: TextEdit,
     pub error: Option<&'static str>,
     /// The exported key as `0x` + 64 hex, only while the QR is on screen.
     pub secret: Option<Zeroizing<String>>,
@@ -177,7 +170,6 @@ impl Default for BackupForm {
     fn default() -> Self {
         Self {
             stage: BackupStage::Warning,
-            password: TextEdit::new(""),
             error: None,
             secret: None,
             saved_path: None,
@@ -187,17 +179,8 @@ impl Default for BackupForm {
     }
 }
 
-/// 设置/修改 app 密码页的两种模式。Set 用于首次设置，Change 需要旧密码。
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PasswordMode {
-    Set,
-    Change,
-}
-
-/// 设置/修改 app 密码页的临时表单。离开页面即清空。
+/// 修改 app 密码页的临时表单。旧密码从系统保险柜读取，所以只有新密码两栏。
 pub struct PasswordForm {
-    pub mode: PasswordMode,
-    pub old: TextEdit,
     pub new: TextEdit,
     pub confirm: TextEdit,
     pub error: Option<&'static str>,
@@ -207,10 +190,52 @@ pub struct PasswordForm {
 impl Default for PasswordForm {
     fn default() -> Self {
         Self {
-            mode: PasswordMode::Set,
-            old: TextEdit::new(""),
             new: TextEdit::new(""),
             confirm: TextEdit::new(""),
+            error: None,
+            working: false,
+        }
+    }
+}
+
+/// 首次启动的两步设置：先定加密密码，再接 Cloudflare。任何一步没完成都不进主界面。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SetupStep {
+    Password,
+    Cloud,
+}
+
+impl SetupStep {
+    pub fn number(self) -> usize {
+        match self {
+            SetupStep::Password => 1,
+            SetupStep::Cloud => 2,
+        }
+    }
+}
+
+/// 设置页的临时表单。token 只在提交时离开这一帧，随后进入系统保险柜。
+pub struct SetupForm {
+    pub step: SetupStep,
+    pub password: TextEdit,
+    pub confirm: TextEdit,
+    /// 用户确认已经把密码抄下来了。没有这个确认不能往下走。
+    pub saved: bool,
+    pub token: TextEdit,
+    pub account: TextEdit,
+    pub error: Option<&'static str>,
+    pub working: bool,
+}
+
+impl Default for SetupForm {
+    fn default() -> Self {
+        Self {
+            step: SetupStep::Password,
+            password: TextEdit::new(""),
+            confirm: TextEdit::new(""),
+            saved: false,
+            token: TextEdit::new(""),
+            account: TextEdit::new(""),
             error: None,
             working: false,
         }
@@ -343,6 +368,17 @@ pub enum SendEvent {
     Failed(SendFailure),
 }
 
+/// What the setup gate's worker reports: the database id it found or created.
+pub enum SetupEvent {
+    Done { account: String, database: String },
+    Failed(&'static str),
+}
+
+/// What the first cloud read (or Retry) reports.
+pub enum LoadEvent {
+    Loaded(Vec<Wallet>),
+    Failed(&'static str),
+}
 /// What the create worker reports back to `tick`.
 pub enum CreateEvent {
     Created { name: String, address: String },
@@ -370,27 +406,83 @@ pub enum BackupFailure {
 struct SendJob {
     chain: Arc<dyn Chain>,
     vault: Arc<dyn Vault>,
+    remote: Arc<dyn Remote>,
     from: String,
     to: String,
     asset: Asset,
     amount: u128,
-    password: Zeroizing<String>,
     /// Used when `eth_estimateGas` cannot answer; the worker prefers the chain's estimate.
     fallback_gas: u64,
 }
 
 /// One write handed to the persistence worker.
 ///
-/// Every public-record write goes through the same worker in send order, so a chain refresh that
-/// lands after a rename cannot put the old name back on disk. An action that tells the user the
-/// record was saved waits for the acknowledgement; a cache refresh only queues the write, because
-/// `poll` must not wait for the filesystem.
+/// Every profile write goes through the same worker in send order, so a chain refresh that lands
+/// after a rename cannot put the old name back in the cloud. Sealing happens in the worker: it
+/// re-derives the master from the vault and seals the profile, so a plaintext name or balance
+/// cache never leaves the process. An action whose toast reports the save waits for the
+/// acknowledgement; a cache refresh only queues the write, because `poll` must not wait for
+/// Cloudflare.
 enum Persist {
-    Wallets {
-        wallets: Vec<Wallet>,
-        ack: Option<Sender<std::io::Result<()>>>,
+    Wallet {
+        wallet: Wallet,
+        ack: Option<Sender<Result<(), KeyError>>>,
+    },
+    Delete {
+        address: String,
+        ack: Option<Sender<Result<(), KeyError>>>,
     },
     Prefs(crate::prefs::Prefs),
+    /// A barrier: answers once everything queued before it is done.
+    Flush(Sender<()>),
+}
+
+/// The writer thread: one job at a time, in send order, each a whole cloud round trip.
+fn persist_worker(
+    vault: Arc<dyn Vault>,
+    remote: Arc<dyn Remote>,
+    jobs: Receiver<Persist>,
+    report: Sender<()>,
+) {
+    for job in jobs {
+        match job {
+            Persist::Wallet { wallet, ack } => {
+                let result = (|| {
+                    let master = keys::master(&*vault, &*remote)?;
+                    keys::save_profile(&*remote, &master, &wallet)
+                })();
+                match ack {
+                    Some(ack) => {
+                        let _ = ack.send(result);
+                    }
+                    None => {
+                        if result.is_err() {
+                            let _ = report.send(());
+                        }
+                    }
+                }
+            }
+            Persist::Delete { address, ack } => {
+                let result = keys::remove_wallet(&*remote, &address);
+                match ack {
+                    Some(ack) => {
+                        let _ = ack.send(result);
+                    }
+                    None => {
+                        if result.is_err() {
+                            let _ = report.send(());
+                        }
+                    }
+                }
+            }
+            Persist::Prefs(prefs) => {
+                let _ = crate::prefs::save(&prefs);
+            }
+            Persist::Flush(ack) => {
+                let _ = ack.send(());
+            }
+        }
+    }
 }
 
 pub struct State {
@@ -407,9 +499,21 @@ pub struct State {
     pub wallet_detail: WalletDetail,
     pub backup: BackupForm,
     pub password_form: PasswordForm,
-    /// Whether this device has an app-wide password recorded in preferences. It is public
-    /// metadata, not key material; the vault remains the authority when an operation runs.
-    pub password_set: bool,
+    pub setup: SetupForm,
+    /// Both secrets are in the system vault and the database id is known, so the screens may be
+    /// drawn. Until this is true the setup gate owns the window.
+    pub ready: bool,
+    /// The cloud store, built from the vault token and the saved ids. `None` before setup.
+    pub remote: Option<Arc<dyn Remote>>,
+    /// The Cloudflare account id (public) and the D1 database id (public). Both are cached in
+    /// preferences so a launch does not list the account's databases again.
+    pub cf_account: String,
+    pub cf_database: String,
+    /// The last cloud failure, drawn as a banner with Retry.
+    pub cloud_error: Option<&'static str>,
+    pub loading: bool,
+    /// The saved password shown in settings, only while the user is looking at it.
+    pub revealed_password: Option<Zeroizing<String>>,
     pub layout: UiLayout,
     pub language_open: bool,
     pub toast: Option<&'static str>,
@@ -436,10 +540,16 @@ pub struct State {
     create_task: Option<Receiver<CreateEvent>>,
     /// A key reveal or file write in flight.
     backup_task: Option<Receiver<BackupEvent>>,
-    /// A password setup/change worker in flight.
+    /// A password change worker in flight.
     password_task: Option<Receiver<PasswordEvent>>,
-    /// The lazily started writer for public records and preferences.
+    /// The setup gate's one worker.
+    setup_task: Option<Receiver<SetupEvent>>,
+    /// The first cloud read (or a retry) in flight.
+    load_task: Option<Receiver<LoadEvent>>,
+    /// The lazily started writer for wallet profiles and preferences.
     persist_tx: Option<Sender<Persist>>,
+    /// A background profile write that failed. Drained by `tick` into a toast.
+    persist_report: Option<Receiver<()>>,
     /// Set by every scene fixture. A scene draws a neutral placeholder, so it must never write
     /// that placeholder over the user's real records (`--scene` runs beside the live app).
     pub is_scene: bool,
@@ -448,24 +558,23 @@ pub struct State {
     pub restoring_maximize: bool,
 }
 
-pub fn now_ms() -> i64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
+/// Wall-clock milliseconds, shared with the model so a profile and a key record use one clock.
+pub use crate::model::now_ms;
 
 impl Default for State {
     fn default() -> Self {
-        // The window opens with the public records saved on this device; the list shows its
-        // empty state until one is created. Scenes use a neutral in-memory placeholder.
+        // The window opens on the setup gate until both secrets exist. With them, the cloud is
+        // the only source of the wallet list, and the first read starts in `on_ready` so a
+        // headless scene run never touches the network.
         #[cfg(test)]
         let mut state = Self::with_test_layers(Vec::new());
         #[cfg(not(test))]
-        let mut state = Self::with_wallets(crate::store::load());
-        #[cfg(not(test))]
-        state.apply_prefs(&crate::prefs::load());
+        let state = {
+            let mut state = Self::with_wallets(Vec::new());
+            state.apply_prefs(&crate::prefs::load());
+            state.check_setup();
+            state
+        };
         #[cfg(test)]
         state.set_locale(crate::i18n::detect_locale());
         state
@@ -497,9 +606,12 @@ impl State {
         let mut state = Self::with_wallets(wallets);
         state.chain = Arc::new(chain::FakeChain::default());
         state.vault = Some(keystore::memory());
-        // Tests that exercise signing install a master and sealed records; the default fixture
-        // otherwise behaves like a device that already has an app password.
-        state.password_set = true;
+        // Tests get a cloud store with no master yet; a test that signs installs one with
+        // `test_cloud` (see the helpers in `lib.rs`).
+        state.remote = Some(crate::remote::memory());
+        state.cf_account = "test-account".into();
+        state.cf_database = "test-database".into();
+        state.ready = true;
         state
     }
 
@@ -517,7 +629,14 @@ impl State {
             wallet_detail: WalletDetail::default(),
             backup: BackupForm::default(),
             password_form: PasswordForm::default(),
-            password_set: false,
+            setup: SetupForm::default(),
+            ready: false,
+            remote: None,
+            cf_account: String::new(),
+            cf_database: String::new(),
+            cloud_error: None,
+            loading: false,
+            revealed_password: None,
             layout: UiLayout::default(),
             language_open: false,
             toast: None,
@@ -536,7 +655,10 @@ impl State {
             create_task: None,
             backup_task: None,
             password_task: None,
+            setup_task: None,
+            load_task: None,
             persist_tx: None,
+            persist_report: None,
             is_scene: false,
             restoring_maximize: false,
         }
@@ -580,6 +702,7 @@ impl State {
 
     /// 底部大菜单的入口：总回到该菜单的默认页。
     pub fn show_menu(&mut self, menu: Menu) {
+        self.revealed_password = None;
         match menu {
             Menu::Wallet => self.show_wallet_list(),
             Menu::Settings => self.open_app_settings(),
@@ -589,10 +712,7 @@ impl State {
     /// Forgets any exported key or typed app password. Called by every navigation path out
     /// of the backup screen; the QR is never left behind in `State`.
     fn forget_backup(&mut self) {
-        if self.backup.secret.is_some()
-            || !self.backup.password.text.is_empty()
-            || self.backup_task.is_some()
-        {
+        if self.backup.secret.is_some() || self.backup_task.is_some() {
             self.clear_backup_fields();
             self.backup = BackupForm::default();
             self.backup_task = None;
@@ -600,11 +720,8 @@ impl State {
         }
     }
 
-    /// Clears the typed password and the exported key in place, then replaces the buffers.
-    /// `String` does not zeroize on drop, so the previous contents are wiped first.
+    /// Clears the exported key in place, then replaces the buffer.
     fn clear_backup_fields(&mut self) {
-        self.backup.password.text.zeroize();
-        self.backup.password = TextEdit::new("");
         self.backup.secret = None;
     }
 
@@ -634,15 +751,17 @@ impl State {
 
     /// One step back, per screen.
     pub fn back(&mut self) {
+        self.revealed_password = None;
         match self.screen {
             Screen::List => {}
+            // The gate has no exit: without both secrets there is nothing to show.
+            Screen::Setup => {}
             Screen::Create => match self.create.step {
                 CreateStep::Name => {
                     self.reset_create();
                     self.screen = Screen::List;
                 }
-                CreateStep::Password => self.create.step = CreateStep::Name,
-                CreateStep::Vault => self.create.step = CreateStep::Password,
+                CreateStep::Vault => self.create.step = CreateStep::Name,
                 CreateStep::Progress if self.create.created.is_none() => {
                     // The key worker is still running; leaving now would orphan its record.
                 }
@@ -681,12 +800,8 @@ impl State {
                 if self.password_form.working {
                     return;
                 }
-                let mode = self.password_form.mode;
                 self.reset_password_form();
-                self.screen = match mode {
-                    PasswordMode::Set => Screen::List,
-                    PasswordMode::Change => Screen::AppSettings,
-                };
+                self.screen = Screen::AppSettings;
             }
         }
     }
@@ -698,8 +813,6 @@ impl State {
     }
 
     pub fn reset_create(&mut self) {
-        self.create.password.text.zeroize();
-        self.create.confirm.text.zeroize();
         self.create = CreateForm::default();
         self.create_task = None;
     }
@@ -758,32 +871,14 @@ impl State {
         self.backup.secret = None;
     }
 
-    /// Takes the app password out of the frame, so the sheet's copy is zeroized even if the
-    /// worker or the save dialog outlives the screen.
-    pub fn backup_take_password(&mut self) -> Option<Zeroizing<String>> {
-        if self.backup.password.text.chars().count() < MIN_PASSWORD {
-            self.backup.error = Some("password.short");
-            return None;
-        }
-        let password = Zeroizing::new(self.backup.password.text.clone());
-        self.backup.password.text.zeroize();
-        self.backup.password = TextEdit::new("");
-        self.backup.error = None;
-        Some(password)
-    }
-
     /// Reads and unlocks the key only when the QR is actually requested, then hands the worker
-    /// a zeroizing buffer. The UI stays responsive while Argon2id runs.
+    /// a zeroizing buffer. The UI stays responsive while Argon2id and the cloud read run.
     pub fn backup_show_qr(&mut self) {
         let Some(wallet) = self.wallet() else { return };
         let address = wallet.address.clone();
-        let Some(vault) = self.vault.clone() else {
+        let (Some(vault), Some(remote)) = (self.vault.clone(), self.remote.clone()) else {
             self.backup.stage = BackupStage::Qr;
             self.backup.error = Some("backup.vault_unavailable");
-            return;
-        };
-        let Some(password) = self.backup_take_password() else {
-            self.backup.stage = BackupStage::Qr;
             return;
         };
         self.backup.secret = None;
@@ -794,8 +889,8 @@ impl State {
         let (sender, receiver) = channel();
         std::thread::spawn(move || {
             let result = (|| {
-                let master = keys::master(&*vault, &password)?;
-                let key = keys::wallet_key(&*vault, &master, &address)?;
+                let master = keys::master(&*vault, &*remote)?;
+                let key = keys::wallet_key(&*remote, &master, &address)?;
                 Ok(Zeroizing::new(crate::evm::hex_encode(&key[..])))
             })()
             .map_err(BackupFailure::Key);
@@ -804,41 +899,36 @@ impl State {
         self.backup_task = Some(receiver);
     }
 
-    /// Validates the typed app password and clears the field before a save dialog opens. The
-    /// password is captured here so editing it while the dialog is up cannot change the file.
-    pub fn backup_begin_save(&mut self) -> Option<(String, Zeroizing<String>)> {
+    /// The address whose key the save dialog is about. The password is read from the vault by
+    /// the worker, so nothing secret is captured while the dialog is up.
+    pub fn backup_begin_save(&mut self) -> Option<String> {
         if self.screen != Screen::Backup || self.backup.stage != BackupStage::File {
             return None;
         }
-        let password = self.backup_take_password()?;
-        let Some(wallet) = self.wallet() else { return None };
-        let address = wallet.address.clone();
-        if self.vault.is_none() {
+        let address = self.wallet()?.address.clone();
+        if self.vault.is_none() || self.remote.is_none() {
             self.backup.error = Some("backup.vault_unavailable");
             return None;
         }
-        Some((address, password))
+        Some(address)
     }
 
     /// Saves into the app's own backup folder. Desktop asks with the view's native Save dialog
     /// and calls Self::backup_save_to; a mobile target has no browsable folder to pick.
     pub fn backup_save(&mut self) {
-        let Some((address, password)) = self.backup_begin_save() else { return };
+        let Some(address) = self.backup_begin_save() else {
+            return;
+        };
         let Some(path) = backup::destination(&address) else {
             self.backup.error = Some("backup.no_folder");
             return;
         };
-        self.start_backup(address, path, password);
+        self.start_backup(address, path);
     }
 
     /// Writes the backup to the path the Save dialog returned. The address fences an answer that
     /// lands after the user left the flow or selected another wallet.
-    pub fn backup_save_to(
-        &mut self,
-        address: &str,
-        path: PathBuf,
-        password: Zeroizing<String>,
-    ) {
+    pub fn backup_save_to(&mut self, address: &str, path: PathBuf) {
         if self.screen != Screen::Backup || self.backup.stage != BackupStage::File {
             return;
         }
@@ -846,7 +936,7 @@ impl State {
         if wallet.address != address {
             return;
         }
-        self.start_backup(address.to_string(), path, password);
+        self.start_backup(address.to_string(), path);
     }
 
     /// The Save dialog was dismissed: nothing is written.
@@ -862,8 +952,8 @@ impl State {
 
     /// Unlocks, encrypts and writes on a worker thread. Argon2id and the keystore KDF are
     /// deliberately slow, so neither may run in the frame that drew the button.
-    fn start_backup(&mut self, address: String, path: PathBuf, password: Zeroizing<String>) {
-        let Some(vault) = self.vault.clone() else {
+    fn start_backup(&mut self, address: String, path: PathBuf) {
+        let (Some(vault), Some(remote)) = (self.vault.clone(), self.remote.clone()) else {
             self.backup.error = Some("backup.vault_unavailable");
             return;
         };
@@ -873,8 +963,10 @@ impl State {
         self.backup.working = true;
         let (sender, receiver) = channel();
         std::thread::spawn(move || {
-            let result = match keys::master(&*vault, &password) {
-                Ok(master) => match keys::wallet_key(&*vault, &master, &address) {
+            // The keystore file is encrypted with the app password itself, so the vault is
+            // read here rather than asking for it again.
+            let result = match (keys::saved_password(&*vault), keys::master(&*vault, &*remote)) {
+                (Ok(password), Ok(master)) => match keys::wallet_key(&*remote, &master, &address) {
                     Ok(key) => {
                         let blob = backup::encrypt(&*key, &address, &password);
                         drop(key);
@@ -883,7 +975,7 @@ impl State {
                     }
                     Err(error) => Err(BackupFailure::Key(error)),
                 },
-                Err(error) => Err(BackupFailure::Key(error)),
+                (Err(error), _) | (_, Err(error)) => Err(BackupFailure::Key(error)),
             };
             let _ = sender.send(BackupEvent::Saved(result));
         });
@@ -933,31 +1025,22 @@ impl State {
 
     // ------------------------------------------------------------- password flow
 
-    /// Opens the setup form. Used for the first password and for migrating an older install.
-    pub fn open_password_setup(&mut self) {
-        self.password_form = PasswordForm::default();
-        self.password_form.mode = PasswordMode::Set;
-        self.password_task = None;
-        self.screen = Screen::Password;
-    }
-
-    /// Opens the change form. The current password is required.
+    /// Opens the change form. The current password comes from the vault, so it is not asked
+    /// again; only the replacement is typed.
     pub fn open_password_change(&mut self) {
         self.password_form = PasswordForm::default();
-        self.password_form.mode = PasswordMode::Change;
         self.password_task = None;
         self.screen = Screen::Password;
     }
 
     pub fn reset_password_form(&mut self) {
-        self.password_form.old.text.zeroize();
         self.password_form.new.text.zeroize();
         self.password_form.confirm.text.zeroize();
         self.password_form = PasswordForm::default();
         self.password_task = None;
     }
 
-    /// Validates the typed fields, then sets or re-seals the app-wide master on a worker thread.
+    /// Validates the typed fields, then re-seals the master and updates the vault on a worker.
     pub fn password_begin(&mut self) {
         let new = self.password_form.new.text.clone();
         if new.chars().count() < MIN_PASSWORD {
@@ -968,33 +1051,18 @@ impl State {
             self.password_form.error = Some("password.mismatch");
             return;
         }
-        let old = self.password_form.old.text.clone();
-        if self.password_form.mode == PasswordMode::Change && old.is_empty() {
-            self.password_form.error = Some("password.wrong");
-            return;
-        }
-        let Some(vault) = self.vault.clone() else {
+        let (Some(vault), Some(remote)) = (self.vault.clone(), self.remote.clone()) else {
             self.password_form.error = Some("create.vault_unavailable");
             return;
         };
-        let mode = self.password_form.mode;
-        let old = Zeroizing::new(old);
         let new = Zeroizing::new(new);
-        self.password_form.old.text.zeroize();
         self.password_form.new.text.zeroize();
         self.password_form.confirm.text.zeroize();
-        self.password_form.old = TextEdit::new("");
-        self.password_form.new = TextEdit::new("");
-        self.password_form.confirm = TextEdit::new("");
-        self.password_form.error = None;
+        self.password_form = PasswordForm::default();
         self.password_form.working = true;
         let (sender, receiver) = channel();
         std::thread::spawn(move || {
-            let result = match mode {
-                PasswordMode::Set => keys::ensure_master(&*vault, &new).map(|_| ()),
-                PasswordMode::Change => keys::change_password(&*vault, &old, &new),
-            };
-            let event = match result {
+            let event = match keys::change_password(&*vault, &*remote, &new) {
                 Ok(()) => PasswordEvent::Done,
                 Err(error) => PasswordEvent::Failed(password_failure(error)),
             };
@@ -1006,21 +1074,11 @@ impl State {
     fn apply_password_event(&mut self, event: PasswordEvent, clock: f64) -> bool {
         self.password_task = None;
         self.password_form.working = false;
-        let mode = self.password_form.mode;
         match event {
             PasswordEvent::Done => {
-                self.password_set = true;
-                self.persist_prefs();
-                let toast = match mode {
-                    PasswordMode::Set => "toast.password_set",
-                    PasswordMode::Change => "toast.password_changed",
-                };
-                self.show_toast(toast, clock);
+                self.show_toast("toast.password_changed", clock);
                 self.reset_password_form();
-                self.screen = match mode {
-                    PasswordMode::Set => Screen::List,
-                    PasswordMode::Change => Screen::AppSettings,
-                };
+                self.screen = Screen::AppSettings;
             }
             PasswordEvent::Failed(key) => {
                 self.password_form.error = Some(key);
@@ -1029,6 +1087,239 @@ impl State {
         true
     }
 
+    // ---------------------------------------------------------------- local gate
+
+    /// Runs at launch, after preferences are applied: the vault check and the setup decision.
+    /// No network, so a headless scene run is unaffected. Only `Default` calls it, which the
+    /// test build does not use, hence the allow.
+    #[allow(dead_code)]
+    fn check_setup(&mut self) {
+        self.ready = false;
+        self.screen = Screen::Setup;
+        if self.cf_account.is_empty() || self.cf_database.is_empty() {
+            return;
+        }
+        let Some(vault) = self.vault.clone() else {
+            return;
+        };
+        if !keys::is_configured(&*vault) {
+            return;
+        }
+        self.ready = self.attach_remote();
+        if self.ready {
+            self.screen = Screen::List;
+        }
+    }
+
+    /// Builds the cloud client from the token in the vault. Returns false when either half is
+    /// missing, which keeps the setup gate closed.
+    fn attach_remote(&mut self) -> bool {
+        let Some(vault) = self.vault.clone() else {
+            return false;
+        };
+        let Ok(token) = keys::saved_token(&*vault) else {
+            return false;
+        };
+        let client = remote::open(token, &self.cf_account, &self.cf_database);
+        self.remote = Some(Arc::new(client) as Arc<dyn Remote>);
+        true
+    }
+
+    /// The first cloud read, from `on_ready` (headless runs skip it) or from Retry.
+    pub fn load_wallets(&mut self) {
+        let (Some(vault), Some(remote)) = (self.vault.clone(), self.remote.clone()) else {
+            self.cloud_error = Some("cloud.not_configured");
+            return;
+        };
+        self.loading = true;
+        self.cloud_error = None;
+        let (sender, receiver) = channel();
+        std::thread::spawn(move || {
+            let result = (|| {
+                let master = keys::master(&*vault, &*remote)?;
+                let mut wallets = Vec::new();
+                for row in remote.wallets()? {
+                    let profile = keys::open_profile(&master, &row.address, &row.profile)?;
+                    if let Some(wallet) = store::decode(&row.address, &profile) {
+                        wallets.push(wallet);
+                    }
+                }
+                Ok::<Vec<Wallet>, KeyError>(wallets)
+            })();
+            let event = match result {
+                Ok(wallets) => LoadEvent::Loaded(wallets),
+                Err(error) => LoadEvent::Failed(cloud_failure(error)),
+            };
+            let _ = sender.send(event);
+        });
+        self.load_task = Some(receiver);
+    }
+
+    fn apply_load_event(&mut self, event: LoadEvent) -> bool {
+        self.load_task = None;
+        self.loading = false;
+        match event {
+            LoadEvent::Loaded(wallets) => {
+                self.wallets = wallets;
+                self.selected = None;
+                self.cloud_error = None;
+            }
+            LoadEvent::Failed(key) => {
+                self.cloud_error = Some(key);
+            }
+        }
+        true
+    }
+
+    /// Starts the first read on the frame after launch. A scene never reaches this: headless
+    /// runs skip `on_ready`, and every scene sets its own wallet list.
+    pub fn after_ready(&mut self) {
+        if self.ready && !self.is_scene {
+            self.load_wallets();
+        }
+    }
+
+    // -------------------------------------------------------------------- setup
+
+    /// Back to the password step: either the user is re-reading it, or the database said the
+    /// password does not open the master it already holds.
+    pub fn setup_back(&mut self) {
+        if self.setup.working {
+            return;
+        }
+        self.setup.step = SetupStep::Password;
+        self.setup.error = None;
+    }
+
+    /// The acknowledgement that the password has been written down. Required before the cloud
+    /// step, because this is the one secret the app cannot reset.
+    pub fn toggle_saved(&mut self) {
+        self.setup.saved = !self.setup.saved;
+        if self.setup.saved {
+            self.setup.error = None;
+        }
+    }
+
+    /// Step 1 validates locally. Step 2 hands both secrets to the worker, which proves the
+    /// password against the database's master before the vault is written.
+    pub fn setup_next(&mut self) {
+        match self.setup.step {
+            SetupStep::Password => {
+                let password = self.setup.password.text.clone();
+                if password.chars().count() < MIN_PASSWORD {
+                    self.setup.error = Some("password.short");
+                    return;
+                }
+                if password != self.setup.confirm.text {
+                    self.setup.error = Some("password.mismatch");
+                    return;
+                }
+                if !self.setup.saved {
+                    self.setup.error = Some("setup.err_ack");
+                    return;
+                }
+                self.setup.error = None;
+                self.setup.step = SetupStep::Cloud;
+                if self.setup.account.text.is_empty() && !self.cf_account.is_empty() {
+                    self.setup.account = TextEdit::new(self.cf_account.clone());
+                }
+            }
+            SetupStep::Cloud => self.setup_begin(),
+        }
+    }
+
+    fn setup_begin(&mut self) {
+        if self.setup.working {
+            return;
+        }
+        let token = self.setup.token.text.trim().to_string();
+        let account = self.setup.account.text.trim().to_string();
+        if token.is_empty() || account.is_empty() {
+            self.setup.error = Some("setup.err_credentials");
+            return;
+        }
+        let Some(vault) = self.vault.clone() else {
+            self.setup.error = Some("create.vault_unavailable");
+            return;
+        };
+        let password = Zeroizing::new(self.setup.password.text.clone());
+        let token = Zeroizing::new(token);
+        let database = self.cf_database.clone();
+        // The token stays in the field: if the password turns out not to open this database, the
+        // user goes back a step and must not have to fetch the token again.
+        self.setup.error = None;
+        self.setup.working = true;
+        let (sender, receiver) = channel();
+        std::thread::spawn(move || {
+            let hint = (!database.is_empty()).then_some(database.as_str());
+            let event = match keys::establish(&*vault, token, &account, hint, &password) {
+                Ok((_, database)) => SetupEvent::Done { account, database },
+                Err(error) => SetupEvent::Failed(cloud_failure(error)),
+            };
+            let _ = sender.send(event);
+        });
+        self.setup_task = Some(receiver);
+    }
+
+    fn apply_setup_event(&mut self, event: SetupEvent) -> bool {
+        self.setup_task = None;
+        self.setup.working = false;
+        match event {
+            SetupEvent::Done { account, database } => {
+                self.cf_account = account;
+                self.cf_database = database;
+                self.ready = self.attach_remote();
+                self.clear_setup();
+                self.screen = Screen::List;
+                self.persist_prefs();
+                self.load_wallets();
+            }
+            SetupEvent::Failed(key) => {
+                if key == "cloud.err_wrong_password" {
+                    // The database already has a master from another device: the password must
+                    // be the one used there, so send the user back to type it again.
+                    self.setup.step = SetupStep::Password;
+                    self.setup.confirm = TextEdit::new("");
+                }
+                self.setup.error = Some(key);
+            }
+        }
+        true
+    }
+
+    /// Clears the setup fields in place. `TextEdit` drops its `String` without wiping it, so
+    /// each buffer is zeroized first; the token is the second-most valuable secret after the
+    /// password.
+    fn clear_setup(&mut self) {
+        self.setup.password.text.zeroize();
+        self.setup.confirm.text.zeroize();
+        self.setup.token.text.zeroize();
+        self.setup.account.text.zeroize();
+        self.setup = SetupForm::default();
+        self.setup_task = None;
+    }
+
+    /// Retry on the list banner: re-reads the cloud with the client already attached.
+    pub fn retry_cloud(&mut self) {
+        if !self.ready {
+            self.screen = Screen::Setup;
+            return;
+        }
+        self.load_wallets();
+    }
+
+    /// Shows the password saved in the vault until the screen is left. It exists so the user can
+    /// write the one secret that cannot be reset into a password manager.
+    pub fn reveal_password(&mut self) {
+        self.revealed_password = self
+            .vault
+            .as_ref()
+            .and_then(|vault| keys::saved_password(&**vault).ok());
+    }
+
+    pub fn hide_password(&mut self) {
+        self.revealed_password = None;
+    }
     /// Opens the paginated history for the selected wallet. The first page the home screen
     /// already fetched is the seed; if no read has landed yet, this fetches the first page so
     /// there is a cursor to continue from.
@@ -1073,7 +1364,6 @@ impl State {
     /// Zeroizes the typed app password, then resets the send form. Callers that are leaving
     /// the flow also drop send_task; the receipt worker's own screen keeps it.
     pub fn clear_send_form(&mut self) {
-        self.send.password.text.zeroize();
         self.send = SendForm::default();
     }
 
@@ -1112,7 +1402,8 @@ impl State {
         crate::i18n::set_locale(locale);
         self.layout.bottom_h = LayoutField::BottomHeight.clamp(prefs.bottom_h);
         self.layout.bottom_offset = LayoutField::BottomOffset.clamp(prefs.bottom_offset);
-        self.password_set = prefs.password_set;
+        self.cf_account = prefs.cf_account.clone();
+        self.cf_database = prefs.cf_database.clone();
     }
 
     /// Remembers the current language and bar layout. Tiny and user-initiated, so it rides the
@@ -1125,10 +1416,12 @@ impl State {
             locale: crate::i18n::LOCALES[self.locale].0.to_string(),
             bottom_h: self.layout.bottom_h,
             bottom_offset: self.layout.bottom_offset,
-            password_set: self.password_set,
+            cf_account: self.cf_account.clone(),
+            cf_database: self.cf_database.clone(),
         };
-        let tx = self.persist_channel().clone();
-        let _ = tx.send(Persist::Prefs(prefs));
+        if let Some(tx) = self.persist_channel() {
+            let _ = tx.send(Persist::Prefs(prefs));
+        }
     }
 
     // ------------------------------------------------------------------ toasts
@@ -1155,44 +1448,22 @@ impl State {
                     return;
                 }
                 self.create.error = None;
-                self.create.step = CreateStep::Password;
-            }
-            CreateStep::Password => {
-                let password = self.create.password.text.clone();
-                if password.chars().count() < MIN_PASSWORD {
-                    self.create.error = Some("password.short");
-                    return;
-                }
-                if password != self.create.confirm.text {
-                    self.create.error = Some("password.mismatch");
-                    return;
-                }
-                self.create.error = None;
                 self.create.step = CreateStep::Vault;
             }
             CreateStep::Vault => {
                 self.create.error = None;
                 let name = self.create.name.text.trim().to_string();
-                let Some(vault) = self.vault.clone() else {
-                    self.create.error = Some("create.vault_unavailable");
+                let (Some(vault), Some(remote)) = (self.vault.clone(), self.remote.clone()) else {
+                    self.create.error = Some("create.cloud_unavailable");
                     return;
                 };
-                // The password only needs to live long enough for the worker to derive the
-                // master; clear the frame's copy before returning.
-                let password = Zeroizing::new(self.create.password.text.clone());
-                self.create.password.text.zeroize();
-                self.create.confirm.text.zeroize();
-                self.create.password = TextEdit::new("");
-                self.create.confirm = TextEdit::new("");
-                self.create.error = None;
                 self.create.phases = [Phase::Active, Phase::Active];
                 self.create.step = CreateStep::Progress;
                 let (sender, receiver) = channel();
                 std::thread::spawn(move || {
                     let result = (|| {
-                        let master = keys::ensure_master(&*vault, &password)
-                            .map_err(create_failure)?;
-                        keys::create_wallet(&*vault, &master).map_err(create_failure)
+                        let master = keys::master(&*vault, &*remote).map_err(create_failure)?;
+                        keys::create_wallet(&*remote, &master, &name).map_err(create_failure)
                     })();
                     let event = match result {
                         Ok(address) => CreateEvent::Created { name, address },
@@ -1235,23 +1506,13 @@ impl State {
                 self.history_task = None;
                 self.create.created = Some(0);
                 self.create.phases = [Phase::Done, Phase::Done];
-                self.password_set = true;
-                self.persist_prefs();
-                if self.save_now().is_err() {
-                    self.create.error = Some("toast.save_failed");
-                }
+                // The row reached the cloud inside the worker, before this event existed.
                 self.start_refresh();
             }
             CreateEvent::Failed(key) => {
                 self.create.error = Some(key);
                 self.create.phases = [Phase::Pending, Phase::Pending];
-                // A wrong password is entered again on the password step; a vault failure is
-                // retried from the vault step.
-                self.create.step = if key == "password.wrong" {
-                    CreateStep::Password
-                } else {
-                    CreateStep::Vault
-                };
+                self.create.step = CreateStep::Vault;
             }
         }
         true
@@ -1339,36 +1600,30 @@ impl State {
         }
     }
 
-    /// The one signing path: fetch a fresh nonce and fee, ask this device's vault to sign, then
-    /// broadcast. The worker owns the key operation for as short a time as possible and reports
-    /// progress through `SendEvent`; `tick` applies it.
+    /// The one signing path: fetch a fresh nonce and fee, open the key from the vault, sign,
+    /// then broadcast. The worker owns the key operation for as short a time as possible and
+    /// reports progress through `SendEvent`; `tick` applies it. Nothing is asked before signing
+    /// any more: the app password is in the system vault, and the vault is the gate.
     pub fn confirm_send(&mut self, _clock: f64) {
         let Some(wallet) = self.wallet() else { return };
-        if self.send.password.text.chars().count() < MIN_PASSWORD {
-            self.send.stage = SendStage::Failed(SendFailure::Password);
-            return;
-        }
         let from = wallet.address.clone();
         let to = self.send.to.text.trim().to_string();
         let amount = self.send_amount_raw();
         let asset = self.send.asset;
         let fallback_gas = self.gas_limit();
-        let Some(vault) = self.vault.clone() else {
+        let (Some(vault), Some(remote)) = (self.vault.clone(), self.remote.clone()) else {
             self.send.stage = SendStage::Failed(SendFailure::Signing);
             return;
         };
-        let password = Zeroizing::new(self.send.password.text.clone());
-        self.send.password.text.zeroize();
-        self.send.password = TextEdit::new("");
         let chain = self.chain.clone();
         let job = SendJob {
             chain,
             vault,
+            remote,
             from,
             to,
             asset,
             amount,
-            password,
             fallback_gas,
         };
         let (sender, receiver) = channel();
@@ -1446,7 +1701,10 @@ impl State {
                     wallet.transfers.truncate(50);
                 }
                 // The explorer may not index this transfer for a while; keep our own record.
-                self.save_soon();
+                let address = self.wallet().map(|wallet| wallet.address.clone());
+                if let Some(address) = address {
+                    self.save_wallet_soon(&address);
+                }
                 true
             }
             SendEvent::Receipt(success) => {
@@ -1460,7 +1718,10 @@ impl State {
                             .transfers
                             .retain(|transfer| !transfer.hash.eq_ignore_ascii_case(&hash));
                     }
-                    self.save_soon();
+                    let address = self.wallet().map(|wallet| wallet.address.clone());
+                    if let Some(address) = address {
+                        self.save_wallet_soon(&address);
+                    }
                 }
                 true
             }
@@ -1490,37 +1751,27 @@ impl State {
         if name.is_empty() {
             return;
         }
-        if let Some(wallet) = self.wallet_mut() {
+        let Some(address) = self.wallet_mut().map(|wallet| {
             wallet.name = name;
-        }
-        let saved = self.save_now().is_ok();
-        self.show_toast(
-            if saved {
-                "toast.renamed"
-            } else {
-                "toast.save_failed"
-            },
-            clock,
-        );
-    }
-
-    /// Removes the wallet from this device. The key is deleted from the vault first; a failed
-    /// deletion keeps the wallet, because dropping the record would orphan a key the user
-    /// believes is gone. A key that is already absent is not an error.
-    pub fn remove_wallet(&mut self, clock: f64) {
-        let Some(index) = self.selected else { return };
-        let Some(wallet) = self.wallets.get(index) else {
+            wallet.address.clone()
+        }) else {
             return;
         };
-        if let Some(vault) = &self.vault {
-            match keys::remove_wallet(&**vault, &wallet.address) {
-                Ok(()) | Err(KeyError::Vault(keystore::VaultError::NotFound)) => {}
-                Err(_) => {
-                    self.wallet_detail.removing = false;
-                    self.show_toast("toast.remove_failed", clock);
-                    return;
-                }
-            }
+        let saved = self.save_wallet_now(&address).is_ok();
+        self.show_toast(if saved { "toast.renamed" } else { "toast.save_failed" }, clock);
+    }
+
+    /// Removes the wallet from the cloud. The row is deleted first; a failed deletion keeps the
+    /// wallet, because dropping it on screen would orphan a key the user believes is gone.
+    pub fn remove_wallet(&mut self, clock: f64) {
+        let Some(index) = self.selected else { return };
+        let Some(address) = self.wallets.get(index).map(|wallet| wallet.address.clone()) else {
+            return;
+        };
+        if self.delete_wallet_now(&address).is_err() {
+            self.wallet_detail.removing = false;
+            self.show_toast("toast.remove_failed", clock);
+            return;
         }
         self.wallets.remove(index);
         self.selected = None;
@@ -1530,76 +1781,101 @@ impl State {
         self.history = HistoryState::default();
         self.history_task = None;
         self.screen = Screen::List;
-        let saved = self.save_now().is_ok();
-        self.show_toast(
-            if saved {
-                "toast.removed"
-            } else {
-                "toast.save_failed"
-            },
-            clock,
-        );
+        self.show_toast("toast.removed", clock);
     }
 
     // --------------------------------------------------------------- persistence
 
-    /// The one writer for the public records and preferences, started on the first write.
-    fn persist_channel(&mut self) -> &Sender<Persist> {
-        self.persist_tx.get_or_insert_with(|| {
+    /// The one writer for wallet profiles and preferences, started on the first write. It needs
+    /// both the vault (for the master) and the cloud client.
+    fn persist_channel(&mut self) -> Option<Sender<Persist>> {
+        if self.persist_tx.is_none() {
+            let (Some(vault), Some(remote)) = (self.vault.clone(), self.remote.clone()) else {
+                return None;
+            };
             let (tx, rx) = channel::<Persist>();
-            std::thread::spawn(move || {
-                for job in rx {
-                    match job {
-                        Persist::Wallets { wallets, ack } => {
-                            let result = crate::store::save(&wallets);
-                            if let Some(ack) = ack {
-                                let _ = ack.send(result);
-                            }
-                        }
-                        Persist::Prefs(prefs) => {
-                            let _ = crate::prefs::save(&prefs);
-                        }
-                    }
-                }
-            });
-            tx
-        })
+            let (report, reports) = channel::<()>();
+            std::thread::spawn(move || persist_worker(vault, remote, rx, report));
+            self.persist_tx = Some(tx);
+            self.persist_report = Some(reports);
+        }
+        self.persist_tx.clone()
     }
 
-    /// Writes the public records now and reports the disk result, for the actions whose toast
+    /// Writes one wallet's profile now and reports the cloud result, for the actions whose toast
     /// says whether the record was saved.
-    fn save_now(&mut self) -> std::io::Result<()> {
+    fn save_wallet_now(&mut self, address: &str) -> Result<(), KeyError> {
         if self.is_scene {
             return Ok(());
         }
-        let wallets = self.wallets.clone();
-        let (ack_tx, ack_rx) = channel();
-        self.persist_channel()
-            .send(Persist::Wallets {
-                wallets,
-                ack: Some(ack_tx),
-            })
-            .map_err(|_| std::io::Error::new(std::io::ErrorKind::Other, "no persistence worker"))?;
-        ack_rx
+        let Some(wallet) = self.wallet_named(address) else {
+            return Ok(());
+        };
+        let Some(tx) = self.persist_channel() else {
+            return Err(KeyError::Cloud(RemoteError::Network));
+        };
+        let (ack, receiver) = channel();
+        tx.send(Persist::Wallet {
+            wallet,
+            ack: Some(ack),
+        })
+        .map_err(|_| KeyError::Cloud(RemoteError::Network))?;
+        receiver
             .recv()
-            .map_err(|_| std::io::Error::new(std::io::ErrorKind::Other, "no persistence worker"))?
+            .map_err(|_| KeyError::Cloud(RemoteError::Network))?
     }
 
-    /// Queues the public records without a frame waiting on the disk. A refresh or a just-sent
-    /// transfer lands here, so a restart shows the last known balances and activity.
-    fn save_soon(&mut self) {
+    /// Queues one wallet's profile without a frame waiting on Cloudflare. A refresh or a
+    /// just-sent transfer lands here, so the next launch shows the last known activity.
+    fn save_wallet_soon(&mut self, address: &str) {
         if self.is_scene {
             return;
         }
-        let wallets = self.wallets.clone();
-        let tx = self.persist_channel().clone();
-        let _ = tx.send(Persist::Wallets { wallets, ack: None });
+        let Some(wallet) = self.wallet_named(address) else {
+            return;
+        };
+        if let Some(tx) = self.persist_channel() {
+            let _ = tx.send(Persist::Wallet { wallet, ack: None });
+        }
+    }
+
+    fn wallet_named(&self, address: &str) -> Option<Wallet> {
+        self.wallets
+            .iter()
+            .find(|wallet| wallet.address.eq_ignore_ascii_case(address))
+            .cloned()
+    }
+
+    /// Deletes one row in the cloud and reports the result. A failed delete keeps the wallet on
+    /// screen, because dropping it would orphan a key the user believes is gone.
+    fn delete_wallet_now(&mut self, address: &str) -> Result<(), KeyError> {
+        if self.is_scene {
+            return Ok(());
+        }
+        let Some(tx) = self.persist_channel() else {
+            return Err(KeyError::Cloud(RemoteError::Network));
+        };
+        let (ack, receiver) = channel();
+        tx.send(Persist::Delete {
+            address: address.to_string(),
+            ack: Some(ack),
+        })
+        .map_err(|_| KeyError::Cloud(RemoteError::Network))?;
+        receiver
+            .recv()
+            .map_err(|_| KeyError::Cloud(RemoteError::Network))?
     }
 
     /// Lets the writer finish everything already queued. The window close hook calls this so a
-    /// preference change just before quitting is still on disk.
+    /// preference change just before quitting is still written.
     pub fn flush_persist(&mut self) {
-        let _ = self.save_now();
+        let Some(tx) = self.persist_channel() else {
+            return;
+        };
+        let (ack, receiver) = channel();
+        if tx.send(Persist::Flush(ack)).is_ok() {
+            let _ = receiver.recv_timeout(Duration::from_secs(3));
+        }
     }
 
     // -------------------------------------------------------------- background
@@ -1733,8 +2009,8 @@ impl State {
                 false
             };
             if visible || activity_updated {
-                // Keep the saved public cache current; the write happens off the UI thread.
-                self.save_soon();
+                // Keep the saved profile current; the write happens off the UI thread.
+                self.save_wallet_soon(&result.address);
             }
             changed |= visible || activity_updated;
         } else if !refresh_connected {
@@ -1793,6 +2069,48 @@ impl State {
         }
         if self.history_task.is_some() {
             tx.wake_at(clock + 0.2);
+        }
+
+        // The setup gate's one worker.
+        if let Some(receiver) = self.setup_task.take() {
+            match receiver.try_recv() {
+                Ok(event) => changed |= self.apply_setup_event(event),
+                Err(TryRecvError::Empty) => {
+                    self.setup_task = Some(receiver);
+                    tx.wake_at(clock + 0.2);
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.setup.working = false;
+                    self.setup.error = Some("cloud.err_network");
+                    changed = true;
+                }
+            }
+        }
+
+        // The first cloud read, or a retry after a failure.
+        if let Some(receiver) = self.load_task.take() {
+            match receiver.try_recv() {
+                Ok(event) => changed |= self.apply_load_event(event),
+                Err(TryRecvError::Empty) => {
+                    self.load_task = Some(receiver);
+                    tx.wake_at(clock + 0.2);
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.loading = false;
+                    self.cloud_error = Some("cloud.err_network");
+                    changed = true;
+                }
+            }
+        }
+
+        // Background profile writes report only their failures.
+        let persist_failed = self
+            .persist_report
+            .as_ref()
+            .is_some_and(|reports| reports.try_iter().count() > 0);
+        if persist_failed {
+            self.show_toast("toast.cloud_failed", clock);
+            changed = true;
         }
         // Send worker: drain every queued event, then keep waking while a receipt is pending.
         let mut events = Vec::new();
@@ -1893,50 +2211,57 @@ impl State {
 
 /// The worker half of a send: fresh nonce/fees, vault signature, broadcast, then a bounded
 /// receipt poll. Nothing here touches `State`; every step is reported as an event.
+/// One mapping from a key-layer failure to the sentence a screen shows.
+fn cloud_failure(error: KeyError) -> &'static str {
+    match error {
+        KeyError::Cloud(error) => error.into(),
+        KeyError::NoPassword => "cloud.err_vault",
+        KeyError::NoMaster => "cloud.err_no_master",
+        KeyError::WrongPassword => "cloud.err_wrong_password",
+        KeyError::Vault(VaultError::Unavailable) => "cloud.err_vault",
+        KeyError::Vault(_) => "cloud.err_vault",
+        KeyError::Record | KeyError::Key => "cloud.err_data",
+    }
+}
+
 fn create_failure(error: KeyError) -> &'static str {
     match error {
-        KeyError::WrongPassword => "password.wrong",
-        KeyError::NoMaster => "password.not_set",
-        KeyError::Vault(keystore::VaultError::Unavailable) => "create.vault_unavailable",
-        KeyError::Vault(_) | KeyError::Record | KeyError::Key => "create.vault_failed",
+        KeyError::Vault(VaultError::Unavailable) => "create.vault_unavailable",
+        KeyError::Vault(_) => "cloud.err_vault",
+        KeyError::Record | KeyError::Key => "create.vault_failed",
+        other => cloud_failure(other),
     }
 }
 
 fn password_failure(error: KeyError) -> &'static str {
     match error {
-        KeyError::WrongPassword => "password.wrong",
-        KeyError::NoMaster => "password.not_set",
-        KeyError::Vault(keystore::VaultError::Unavailable) => "create.vault_unavailable",
+        KeyError::Vault(VaultError::Unavailable) => "create.vault_unavailable",
         KeyError::Vault(_) | KeyError::Record | KeyError::Key => "password.failed",
+        other => cloud_failure(other),
     }
 }
 
 fn backup_failure_key(error: BackupFailure) -> &'static str {
     match error {
-        BackupFailure::Key(KeyError::WrongPassword) => "password.wrong",
-        BackupFailure::Key(KeyError::NoMaster) => "password.not_set",
-        BackupFailure::Key(KeyError::Vault(keystore::VaultError::NotFound)) => {
-            "backup.vault_missing"
-        }
+        BackupFailure::Key(KeyError::WrongPassword) => "cloud.err_wrong_password",
+        BackupFailure::Key(KeyError::NoPassword) => "cloud.err_vault",
+        BackupFailure::Key(KeyError::NoMaster) => "cloud.err_no_master",
         BackupFailure::Key(KeyError::Vault(keystore::VaultError::Denied)) => "backup.vault_denied",
         BackupFailure::Key(KeyError::Vault(_)) => "backup.vault_unavailable",
         BackupFailure::Key(KeyError::Record | KeyError::Key) => "backup.failed",
+        BackupFailure::Key(error @ KeyError::Cloud(_)) => cloud_failure(error),
         BackupFailure::Write(BackupError::Io | BackupError::Format) => "backup.save_failed",
         BackupFailure::Write(_) => "backup.failed",
     }
 }
 
 fn run_send(job: SendJob, sender: std::sync::mpsc::Sender<SendEvent>) {
-    // Fail before touching the network when the password is wrong or no master exists. The
-    // master is a key-encryption key; the wallet key itself is opened only at signing below.
-    let master = match keys::master(&*job.vault, &job.password) {
+    // Fail before touching the network when the vault cannot open the master. The master is a
+    // key-encryption key; the wallet key itself is opened only at signing below.
+    let master = match keys::master(&*job.vault, &*job.remote) {
         Ok(master) => master,
-        Err(KeyError::NoMaster) => {
+        Err(KeyError::WrongPassword | KeyError::NoPassword | KeyError::NoMaster) => {
             let _ = sender.send(SendEvent::Failed(SendFailure::Locked));
-            return;
-        }
-        Err(KeyError::WrongPassword) => {
-            let _ = sender.send(SendEvent::Failed(SendFailure::Password));
             return;
         }
         Err(_) => {
@@ -1987,7 +2312,7 @@ fn run_send(job: SendJob, sender: std::sync::mpsc::Sender<SendEvent>) {
         }
     };
     let digest = transaction.signing_hash();
-    let key = match keys::wallet_key(&*job.vault, &master, &job.from) {
+    let key = match keys::wallet_key(&*job.remote, &master, &job.from) {
         Ok(key) => key,
         Err(_) => {
             let _ = sender.send(SendEvent::Failed(SendFailure::Signing));
@@ -2057,24 +2382,44 @@ mod tests {
             "password.short",
             "password.mismatch",
             "password.wrong",
-            "password.not_set",
             "password.failed",
-            "toast.password_set",
+            "password.not_set",
+            "setup.err_ack",
+            "setup.err_credentials",
             "toast.password_changed",
             "toast.remove_failed",
             "toast.save_failed",
+            "toast.cloud_failed",
+            "cloud.err_auth",
+            "cloud.err_missing",
+            "cloud.err_network",
+
+            "cloud.err_vault",
+            "cloud.err_no_master",
+            "cloud.err_wrong_password",
+            "cloud.not_configured",
+            "list.cloud_failed",
+            "list.loading",
         ] {
             assert_ne!(crate::i18n::t(key), key, "`{key}` is not in en.json");
         }
     }
 
+    /// Both test doubles, with the app password bound to a fresh master, so an operation that
+    /// needs the vault has one.
+    fn unlocked_state() -> State {
+        let state = State::with_fixtures();
+        let vault = state.vault.clone().expect("test vault");
+        let cloud = state.remote.clone().expect("test cloud");
+        keys::bind(&*vault, &*cloud, "correct horse battery").expect("a fresh master");
+        state
+    }
+
     #[test]
-    fn a_created_wallet_gets_a_real_address_from_the_vault() {
-        let mut state = State::with_fixtures();
+    fn a_created_wallet_gets_a_real_address_from_the_cloud() {
+        let mut state = unlocked_state();
         state.start_create();
         state.create.name = TextEdit::new("Ops");
-        state.create.password = TextEdit::new("correct horse battery");
-        state.create.confirm = TextEdit::new("correct horse battery");
         state.create.step = CreateStep::Vault;
         state.create_next();
         assert_eq!(state.create.step, CreateStep::Progress);
@@ -2105,12 +2450,14 @@ mod tests {
         assert!(wallet.transfers.is_empty());
 
         let vault = state.vault.as_ref().unwrap();
-        let master = keys::ensure_master(&**vault, "correct horse battery")
-            .expect("the app password opened or created the master");
+        let cloud = state.remote.as_ref().unwrap();
+        let master =
+            keys::master(&**vault, &**cloud).expect("the app password opened the master");
         assert!(
-            keys::wallet_key(&**vault, &master, &wallet.address).is_ok(),
-            "the vault holds a sealed key for the address it returned"
+            keys::wallet_key(&**cloud, &master, &wallet.address).is_ok(),
+            "the cloud row holds a sealed key for the address it returned"
         );
+        assert_eq!(cloud.wallets().unwrap().len(), 1, "one row per wallet");
     }
 
     #[test]
@@ -2120,7 +2467,6 @@ mod tests {
         state.open_send();
         state.send.to = TextEdit::new(State::TEST_RECIPIENT);
         state.send.amount = TextEdit::new("1");
-        state.send.password = TextEdit::new("correct horse battery");
         state.review_send();
         state.confirm_send(0.0);
         assert_eq!(state.send.stage, SendStage::Signing);

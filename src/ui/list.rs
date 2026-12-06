@@ -3,6 +3,7 @@
 use rune::{El, TextStyle, col, el, row, text};
 
 use crate::app::State;
+use crate::i18n;
 use crate::model::{self, Wallet};
 use crate::t;
 use crate::ui::{self, icons};
@@ -38,6 +39,44 @@ pub fn list(s: &State, t: &AppTheme) -> El {
     ));
 
     let mut items: Vec<El> = vec![actions];
+    // The cloud is the only source of wallets: an unreachable database must not read as "you
+    // have no wallets". Loading is a plain line so the empty state does not flash first.
+    if let Some(error) = s.cloud_error {
+        items.push(
+            ui::card(t)
+                .key("list/cloud")
+                .gap(10.0)
+                .child(
+                    text(t!("list.cloud_failed"))
+                        .font(ui::LABEL)
+                        .color(t.text)
+                        .w_full()
+                        .wrap(),
+                )
+                .child(
+                    text(i18n::t(error))
+                        .font(ui::CAPTION_LH)
+                        .color(t.muted)
+                        .w_full()
+                        .wrap(),
+                )
+                .child(ui::primary(
+                    t,
+                    t!("common.retry"),
+                    "list/cloud-retry",
+                    true,
+                    |s: &mut State| s.retry_cloud(),
+                )),
+        );
+    } else if s.loading && s.wallets.is_empty() {
+        items.push(
+            text(t!("list.loading"))
+                .font(ui::CAPTION_LH)
+                .color(t.muted)
+                .w_full()
+                .wrap(),
+        );
+    }
     if s.wallets.is_empty() {
         items.push(
             ui::empty(

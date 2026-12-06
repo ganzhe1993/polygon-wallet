@@ -443,6 +443,16 @@ pub fn short_address(address: &str) -> String {
 }
 
 /// A full `0x` + 40 hex character Polygon address.
+/// Wall-clock milliseconds since the Unix epoch. Public metadata (creation time, revision
+/// stamps) is stamped with this; nothing about a key depends on the clock.
+pub fn now_ms() -> i64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
 pub fn is_address(input: &str) -> bool {
     let t = input.trim();
     let Some(hex) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) else {

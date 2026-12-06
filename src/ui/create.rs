@@ -2,13 +2,13 @@
 
 use rune::{Align, El, col, el, row, text};
 
-use crate::app::{CreateStep, MIN_PASSWORD, Phase, State};
+use crate::app::{CreateStep, Phase, State};
 use crate::i18n;
 use crate::t;
 use crate::theme::AppTheme;
 use crate::ui::{self, icons};
 
-const STEPS: usize = 3;
+const STEPS: usize = 2;
 
 pub fn create(s: &State, t: &AppTheme) -> El {
     let k = crate::theme::kit(t.dark);
@@ -18,10 +18,7 @@ pub fn create(s: &State, t: &AppTheme) -> El {
     } else {
         t!("create.title")
     };
-    let numbered = matches!(
-        step,
-        CreateStep::Name | CreateStep::Password | CreateStep::Vault
-    );
+    let numbered = matches!(step, CreateStep::Name | CreateStep::Vault);
     let trailing = if numbered {
         Some(
             text(i18n::tf(
@@ -77,64 +74,6 @@ pub fn create(s: &State, t: &AppTheme) -> El {
                     ))
                     .child(error_text(t, s.create.error)),
             );
-            Some(ui::footer([ui::primary(
-                t,
-                t!("common.next"),
-                "create/next",
-                true,
-                |s: &mut State| s.create_next(),
-            )]))
-        }
-        CreateStep::Password => {
-            items.push(step_head(
-                t,
-                t!("create.password_title"),
-                t!("create.password_body"),
-            ));
-            items.push(
-                ui::card(t)
-                    .gap(14.0)
-                    .child(ui::labelled(
-                        &k,
-                        t!("password.label"),
-                        ui::input(
-                            &k,
-                            "create/password",
-                            &s.create.password,
-                            |s: &mut State| &mut s.create.password,
-                            t!("password.new_placeholder"),
-                            true,
-                        ),
-                    ))
-                    .child(ui::labelled(
-                        &k,
-                        t!("password.confirm"),
-                        ui::input(
-                            &k,
-                            "create/password-confirm",
-                            &s.create.confirm,
-                            |s: &mut State| &mut s.create.confirm,
-                            t!("password.placeholder"),
-                            true,
-                        ),
-                    ))
-                    .child(
-                        text(i18n::tf(
-                            "password.rule",
-                            &[("n", &MIN_PASSWORD.to_string())],
-                        ))
-                        .font(ui::CAPTION_LH)
-                        .color(t.faint)
-                        .w_full()
-                        .wrap(),
-                    ),
-            );
-            items.push(ui::notice(
-                t,
-                icons::alert(15.0, t.warn),
-                t!("create.password_warning"),
-            ));
-            items.push(error_text(t, s.create.error));
             Some(ui::footer([ui::primary(
                 t,
                 t!("common.next"),

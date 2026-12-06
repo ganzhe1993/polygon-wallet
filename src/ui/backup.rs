@@ -7,7 +7,7 @@
 
 use rune::{Align, El, col, el, row, text};
 
-use crate::app::{BackupStage, MIN_PASSWORD, State};
+use crate::app::{BackupStage, State};
 use crate::backup;
 use crate::i18n;
 use crate::t;
@@ -222,48 +222,23 @@ fn qr_stage(s: &State, t: &AppTheme, items: &mut Vec<El>) {
         return;
     }
 
-    // The QR payload is the raw key, so the password gate protects the screen, not the code:
-    // anyone who photographs the displayed QR can still take the wallet.
-    let k = crate::theme::kit(t.dark);
+    // The QR payload is the raw key. The system vault is the gate, not a typed password: the
+    // worker opens the sealed row only after this button is pressed, and the key is dropped the
+    // moment the screen is left.
     items.push(ui::notice(
         t,
         icons::alert(15.0, t.warn),
         t!("backup.qr_gate"),
     ));
-    items.push(
-        ui::card(t)
-            .gap(14.0)
-            .child(ui::labelled(
-                &k,
-                t!("password.label"),
-                ui::input(
-                    &k,
-                    "backup/qr-password",
-                    &s.backup.password,
-                    |s: &mut State| &mut s.backup.password,
-                    t!("password.placeholder"),
-                    true,
-                ),
-            ))
-            .child(
-                text(t!("password.scope"))
-                    .font(ui::CAPTION_LH)
-                    .color(t.faint)
-                    .w_full()
-                    .wrap(),
-            ),
-    );
     if let Some(error) = s.backup.error {
         items.push(ui::notice(t, icons::alert(15.0, t.warn), i18n::t(error)));
     }
-    let valid = !s.backup.working
-        && s.backup.password.text.chars().count() >= MIN_PASSWORD;
     items.push(ui::footer([
         ui::primary(
             t,
             t!("backup.unlock_qr"),
             "backup/unlock-qr",
-            valid,
+            !s.backup.working,
             |s: &mut State| s.backup_show_qr(),
         ),
         ui::secondary(t, t!("common.cancel"), "backup/cancel", |s: &mut State| {
@@ -314,31 +289,6 @@ fn file_stage(s: &State, t: &AppTheme, items: &mut Vec<El>) {
         return;
     }
 
-    let k = crate::theme::kit(t.dark);
-    items.push(
-        ui::card(t)
-            .gap(14.0)
-            .child(ui::labelled(
-                &k,
-                t!("password.label"),
-                ui::input(
-                    &k,
-                    "backup/password",
-                    &s.backup.password,
-                    |s: &mut State| &mut s.backup.password,
-                    t!("password.placeholder"),
-                    true,
-                ),
-            ))
-            .child(
-                text(t!("password.scope"))
-                    .font(ui::CAPTION_LH)
-                    .color(t.faint)
-                    .w_full()
-                    .wrap(),
-            ),
-    );
-
     items.push(ui::notice(
         t,
         icons::shield(15.0, t.muted),
@@ -348,9 +298,7 @@ fn file_stage(s: &State, t: &AppTheme, items: &mut Vec<El>) {
         items.push(ui::notice(t, icons::alert(15.0, t.warn), i18n::t(error)));
     }
 
-    let valid = !s.backup.working
-        && !s.backup.picking
-        && s.backup.password.text.chars().count() >= MIN_PASSWORD;
+    let valid = !s.backup.working && !s.backup.picking;
     let mut footer = vec![ui::primary_tx(
         t,
         if s.backup.working {
@@ -365,7 +313,7 @@ fn file_stage(s: &State, t: &AppTheme, items: &mut Vec<El>) {
                 s.backup_save();
                 return;
             }
-            let Some((address, password)) = s.backup_begin_save() else { return };
+            let Some(address) = s.backup_begin_save() else { return };
             let options = rune::FileDialogOptions {
                 title: t!("backup.save_dialog_title").into(),
                 directory: backup::suggested_dir(),
@@ -376,7 +324,7 @@ fn file_stage(s: &State, t: &AppTheme, items: &mut Vec<El>) {
             .add_to_recent(false);
             s.backup.picking = true;
             tx.save_file(options, move |s: &mut State, result, _| match result {
-                Ok(Some(path)) => s.backup_save_to(&address, path, password),
+                Ok(Some(path)) => s.backup_save_to(&address, path),
                 Ok(None) => s.backup_save_cancelled(),
                 Err(_) => s.backup_save_failed(),
             });
