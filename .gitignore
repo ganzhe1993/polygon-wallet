@@ -1,4 +1,6 @@
 /target
+# Windows test builds made by 脚本工具/build-windows.sh.
+/dist/
 *.png
 !docs/*.png
 !assets/*.png

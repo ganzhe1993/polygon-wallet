@@ -26,3 +26,26 @@
   set POLYGON_WALLET_DRY_RUN=1
   启动钱包界面.cmd -List
   只打印参数解析结果（mode / watch / binArgs），不构建、不开窗。
+
+编译 Windows 测试版
+====================
+
+作用
+  release 编译成单个 exe，放到仓库的 dist/ 下，方便拷走或发给别人测试。
+  不依赖 python3、cargo-watch 或 PowerShell，只要求 Git Bash + Rust (MSVC)。
+  locales、图标和界面都编进 exe，没有额外的运行文件。
+
+用法（在 Git Bash 里）
+  bash 脚本工具/build-windows.sh               release 构建
+  bash 脚本工具/build-windows.sh --debug       更快，exe 更大
+  bash 脚本工具/build-windows.sh --check       先跑 check + test
+  bash 脚本工具/build-windows.sh --run         构建完直接启动
+  bash 脚本工具/build-windows.sh --open        打开 dist/ 文件夹
+  bash 脚本工具/build-windows.sh --out DIR     输出到别的目录
+
+  也可以双击 脚本工具\build-windows.cmd（它会找到 Git Bash 并转发参数）。
+
+注意
+  exe 未签名，SmartScreen 可能提示一次。
+  运行中的窗口会锁住 exe；重新编译前先关掉它。
+  release 首次编译可能要 10–20 分钟。
