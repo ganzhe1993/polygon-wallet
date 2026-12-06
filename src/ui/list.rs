@@ -213,13 +213,16 @@ fn cloud_error_card(t: &AppTheme, error: Option<&'static str>) -> Option<El> {
 }
 
 /// The strip above the cards: New hugs the left edge, and the search box takes the rest.
+///
+/// Its top inset is the same 10 pt the scrolling content keeps above its first card, so the
+/// search box sits evenly under the titlebar and above the list.
 fn actions(s: &State, t: &AppTheme, k: &Kit) -> El {
     row()
         .key("list/actions")
         .w_full()
         .gap(8.0)
         .center_y()
-        .pt(6.0)
+        .pt(10.0)
         .child(ui::primary_icon(
             t,
             t!("list.new"),
