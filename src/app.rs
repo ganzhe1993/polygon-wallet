@@ -1,5 +1,6 @@
 //! The app's state machine: what screen is showing, what each flow has typed, and the one step a
-//! handler takes. No key material, no Rune types beyond `TextEdit` and the `Tx` poll receives.
+//! handler takes. No key material, no Rune types beyond `TextEdit`, the platform-neutral
+//! `FileHandle` a picker returns, and the `Tx` poll receives.
 //!
 //! Handlers (`on_press`) call these methods; `view` only reads the result; `poll` moves time
 //! forward and drains the results of the chain/vault worker threads.
@@ -19,6 +20,7 @@ use crate::keys::{self, KeyError};
 use crate::keystore::{self, Vault, VaultError};
 use crate::model::{self, Asset, Network, SendFailure, SignPhase, Transfer, Wallet};
 use crate::remote::{self, Remote, RemoteError};
+use crate::scan::{self, ScanEvent};
 use crate::store;
 
 /// A native POL transfer costs about this much gas.
@@ -38,6 +40,8 @@ pub enum Screen {
     History,
     Receive,
     Send,
+    /// The camera/image scanner that fills the Send form's recipient.
+    Scan,
     Backup,
     AppSettings,
     /// Set or change the app-wide password.
@@ -547,6 +551,11 @@ pub struct State {
     pub now: i64,
     pub create: CreateForm,
     pub send: SendForm,
+    /// One camera/image QR scan at a time; the Send form owns the screen.
+    pub scan: scan::ScanState,
+    /// Real capture is enabled only by the live app's `on_ready`. Headless scenes and
+    /// Runtime tests keep this false, so pressing scan never opens a camera device.
+    pub camera_allowed: bool,
     pub wallet_detail: WalletDetail,
     pub backup: BackupForm,
     pub password_form: PasswordForm,
@@ -685,6 +694,8 @@ impl State {
             now,
             create: CreateForm::default(),
             send: SendForm::default(),
+            scan: scan::ScanState::default(),
+            camera_allowed: false,
             wallet_detail: WalletDetail::default(),
             backup: BackupForm::default(),
             password_form: PasswordForm::default(),
@@ -787,6 +798,7 @@ impl State {
 
     /// 底部菜单「钱包」的入口：回到钱包列表首页。
     pub fn show_wallet_list(&mut self) {
+        self.scan.stop();
         self.forget_backup();
         self.screen = Screen::List;
     }
@@ -845,6 +857,10 @@ impl State {
                 self.clear_send_form();
                 self.screen = Screen::Home;
                 self.start_refresh();
+            }
+            Screen::Scan => {
+                self.scan.stop();
+                self.screen = Screen::Send;
             }
             Screen::Backup => self.backup_back(),
             Screen::AppSettings => self.screen = Screen::List,
@@ -1710,6 +1726,7 @@ impl State {
     /// Zeroizes the typed app password, then resets the send form. Callers that are leaving
     /// the flow also drop send_task; the receipt worker's own screen keeps it.
     pub fn clear_send_form(&mut self) {
+        self.scan.stop();
         self.send = SendForm::default();
     }
 
@@ -1720,7 +1737,73 @@ impl State {
         self.screen = Screen::Send;
     }
 
+    // ------------------------------------------------------------- scan flow
+
+    /// Enter the scanner from the Send form. The form stays in Compose, so backing out keeps
+    /// whatever was already typed. Opening the camera is a handler action, never view work.
+    pub fn open_scan(&mut self) {
+        if self.send.stage != SendStage::Compose {
+            return;
+        }
+        self.scan.reset();
+        self.screen = Screen::Scan;
+        self.scan.begin(self.camera_allowed);
+    }
+
+    /// Retry the camera after a busy/unplugged/frame failure, from the scan screen.
+    pub fn retry_scan(&mut self) {
+        if self.screen != Screen::Scan {
+            return;
+        }
+        self.scan.begin(self.camera_allowed);
+    }
+
+    /// Decode one image chosen through the native picker, off the UI thread.
+    pub fn request_scan_image(&mut self, handle: rune::FileHandle) {
+        if self.screen == Screen::Scan {
+            self.scan.request_image_file(handle);
+        }
+    }
+
+    /// Decode an image taken from the clipboard, off the UI thread.
+    pub fn request_scan_image_bytes(&mut self, bytes: Vec<u8>) {
+        if self.screen == Screen::Scan {
+            self.scan.request_image_bytes(bytes);
+        }
+    }
+
+    /// The picker failed to open; keep the scan screen and show the reason.
+    pub fn scan_dialog_failed(&mut self) {
+        if self.screen == Screen::Scan {
+            self.scan.fail("scan.dialog_failed");
+        }
+    }
+
+    /// A clipboard or picker failure that already has a specific key.
+    pub fn scan_fail(&mut self, key: &'static str) {
+        if self.screen == Screen::Scan {
+            self.scan.fail(key);
+        }
+    }
+
+    /// Fill the recipient from one decoded payload. The QR text is untrusted: only a plain
+    /// address or an Ethereum payment URI's target passes `model::scan_address`, and a
+    /// failure stays on the scanner instead of filling a partial address.
+    pub fn apply_scan_text(&mut self, text: &str, clock: f64) -> bool {
+        let Some(address) = model::scan_address(text) else {
+            self.scan.fail("scan.err_address");
+            return true;
+        };
+        self.scan.stop();
+        self.send.to = rune::TextEdit::new(address);
+        self.send.stage = SendStage::Compose;
+        self.screen = Screen::Send;
+        self.show_toast("scan.address_filled", clock);
+        true
+    }
+
     pub fn open_app_settings(&mut self) {
+        self.scan.stop();
         self.forget_backup();
         self.language_open = false;
         self.screen = Screen::AppSettings;
@@ -2288,6 +2371,26 @@ impl State {
                 changed = true;
             } else {
                 tx.wake_at(self.toast_until);
+            }
+        }
+
+        // Scanner: camera frames repaint through `Pixels`; a decoded payload or a camera
+        // failure lands through `Latest` and is drained here, on the UI thread.
+        if self.screen == Screen::Scan {
+            let (visible, event) = self.scan.poll();
+            changed |= visible;
+            match event {
+                Some(ScanEvent::Text(text)) => {
+                    changed |= self.apply_scan_text(&text, clock);
+                }
+                Some(ScanEvent::Error(key)) => {
+                    self.scan.fail(key);
+                    changed = true;
+                }
+                None => {}
+            }
+            if self.screen == Screen::Scan && self.scan.phase == scan::ScanPhase::Starting {
+                tx.wake_at(clock + 0.1);
             }
         }
 

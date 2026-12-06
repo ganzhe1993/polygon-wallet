@@ -23,6 +23,7 @@
 pub mod android_jni;
 mod app;
 mod backup;
+mod camera;
 mod chain;
 mod evm;
 mod gate;
@@ -32,7 +33,9 @@ mod keystore;
 mod model;
 mod pepper;
 mod prefs;
+mod qr;
 mod remote;
+mod scan;
 mod seal;
 mod store;
 mod theme;
@@ -71,6 +74,9 @@ pub fn start() {
     let spec = AppSpec::<State> {
         scenes: SCENES,
         poll: Some(poll),
+        // A camera frame or image decode answers off-thread; the waker lets `poll` drain it
+        // and repaint without an always-on loop.
+        setup: Some(|state: &mut State, waker: rune::Waker| state.scan.set_waker(waker)),
         ..AppSpec::new("Polygon Wallet", size, State::default, view::view)
     };
     let app = App::new(spec)
@@ -86,8 +92,12 @@ pub fn start() {
             resizable: false,
             ..Default::default()
         })
-        // Queued profile and preference writes are flushed before the process goes away.
-        .on_close(|state, _tx| state.flush_persist());
+        // Queued profile and preference writes are flushed before the process goes away, and
+        // a capture thread must not keep the camera past the window's lifetime.
+        .on_close(|state, _tx| {
+            state.scan.stop();
+            state.flush_persist();
+        });
 
     // The first cloud read runs after the window exists. A headless scene run skips
     // `on_ready`, so scenes stay offline; a normal launch shows the list with a loading line
@@ -95,6 +105,9 @@ pub fn start() {
     let handle = app.handle();
     app.on_ready(move |_window| {
         handle.update(|state: &mut State, tx: &mut rune::Tx| {
+            // Only the live window may open a real camera; scenes and Runtime tests stay
+            // camera-free and show the image path instead.
+            state.camera_allowed = true;
             state.begin_unlock();
             tx.instant();
         });
@@ -132,6 +145,7 @@ const SCENES: &[(&str, fn(&mut State))] = &[
     ("send-signing", scene_send_signing),
     ("send-sent", scene_send_sent),
     ("send-error", scene_send_error),
+    ("scan", scene_scan),
     ("home-rename", scene_home_rename),
     ("home-remove", scene_home_remove),
     ("backup-warning", scene_backup_warning),
@@ -392,6 +406,13 @@ fn scene_send_error(s: &mut State) {
     scene_send_review(s);
     s.send.stage = SendStage::Failed(model::SendFailure::Broadcast);
     s.send.phase = SignPhase::Broadcast;
+}
+
+/// The scanner without a real device: the live app turns capture on in `on_ready`, which a
+/// headless scene skips, so this shows the image path and the no-camera notice.
+fn scene_scan(s: &mut State) {
+    scene_send(s);
+    s.open_scan();
 }
 
 fn scene_home_rename(s: &mut State) {
@@ -1080,6 +1101,98 @@ mod tests {
         assert_eq!(rt.state.send_problem(), None);
         tap(&mut rt, "send/review");
         assert_eq!(rt.state.send.stage, SendStage::Review);
+    }
+
+    #[test]
+    fn the_send_screen_opens_the_scanner_and_a_scanned_address_fills_the_recipient() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_send(&mut rt.state);
+        settle(&mut rt);
+        tap(&mut rt, "send/scan");
+        assert_eq!(rt.state.screen, Screen::Scan);
+        assert!(
+            rt.presented("scan/from-image").is_some(),
+            "the image path stays available even with no camera"
+        );
+        assert!(
+            rt.presented("scan/preview").is_some(),
+            "the scanner draws its preview panel"
+        );
+
+        // The headless state never permits capture, so it reports the no-camera reason
+        // instead of opening a device.
+        assert_eq!(
+            rt.state.scan.phase.error_key(),
+            Some("scan.no_camera"),
+            "a scene or test must not reach a real camera"
+        );
+
+        rt.state.apply_scan_text(
+            &format!("ethereum:{}@137", State::TEST_RECIPIENT),
+            0.0,
+        );
+        settle(&mut rt);
+        assert_eq!(rt.state.screen, Screen::Send);
+        assert_eq!(rt.state.send.to.text, State::TEST_RECIPIENT);
+        assert_eq!(rt.state.send.stage, SendStage::Compose);
+
+        // A payload that is not an address stays on the scanner and changes nothing.
+        rt.state.open_send();
+        rt.state.open_scan();
+        rt.state.apply_scan_text("hello", 0.0);
+        assert_eq!(rt.state.screen, Screen::Scan);
+        assert_eq!(rt.state.scan.phase.error_key(), Some("scan.err_address"));
+    }
+
+    /// A crisp QR PNG for the image path, built from the same encoder the receive screen uses.
+    fn qr_png(text: &str) -> Vec<u8> {
+        use qrcodegen::{QrCode, QrCodeEcc};
+
+        let code = QrCode::encode_text(text, QrCodeEcc::Low).expect("small test payload");
+        let modules = code.size() as u32;
+        let scale = 8u32;
+        let margin = 4u32;
+        let side = (modules + margin * 2) * scale;
+        let mut rgba = vec![255u8; (side * side * 4) as usize];
+        for y in 0..modules {
+            for x in 0..modules {
+                if !code.get_module(x as i32, y as i32) {
+                    continue;
+                }
+                let px0 = (x + margin) * scale;
+                let py0 = (y + margin) * scale;
+                for py in py0..py0 + scale {
+                    for px in px0..px0 + scale {
+                        let at = ((py * side + px) * 4) as usize;
+                        rgba[at..at + 3].fill(0);
+                    }
+                }
+            }
+        }
+        let image = image::RgbaImage::from_raw(side, side, rgba).unwrap();
+        let mut png = Vec::new();
+        image
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        png
+    }
+
+    #[test]
+    fn an_image_with_an_address_qr_fills_the_recipient() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        state.open_send();
+        state.open_scan();
+        let png = qr_png(&format!("ethereum:{}@137", State::TEST_RECIPIENT));
+        state.request_scan_image(rune::FileHandle::from_bytes("address.png", png));
+        let mut rt = rt(state);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while rt.state.screen == Screen::Scan && std::time::Instant::now() < deadline {
+            rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(rt.state.screen, Screen::Send);
+        assert_eq!(rt.state.send.to.text, State::TEST_RECIPIENT);
     }
 
     #[test]

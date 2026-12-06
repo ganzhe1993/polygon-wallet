@@ -80,9 +80,12 @@ src/main.rs      desktop entry point; calls the library's start()
 src/android_jni.rs  the one JNI module: hands the JavaVM + Application to ndk-context
 src/view.rs      fn view(s: &State, cx: &mut Cx<State>) -> El, plus the toast/sheet layers
 src/ui/mod.rs    shared chrome: screen, header, menu, card, input, notice, sheet, toast
-src/ui/*.rs      one file per screen group: list, create, home, backup, settings, icons
+src/ui/*.rs      one file per screen group: list, create, home, scan, backup, settings, icons
 src/app.rs       the state machine: Screen/Menu, wizard steps, send stages, tick(clock, tx)
 src/model.rs     pure types + formatting (no Rune types): Network, Asset, Wallet, amounts
+src/qr.rs        offline QR decode (PNG/JPEG or camera RGBA), no Rune types: the send scanner's codec
+src/scan.rs      one scan session: Pixels preview, Latest results, camera stop/start flags
+src/camera/      cross-target capture: nokhwa on desktop, AVFoundation on iOS, none on Android
 src/keystore.rs  the only secret store: Vault trait + platform backends for the password and token
 src/keys.rs      the password envelope and wallet rows over the vault and the cloud store
 src/seal.rs      app-password envelope: Argon2id + XChaCha20-Poly1305; no Rune types
@@ -105,9 +108,11 @@ The crate is a library (`cdylib` + `rlib`) plus a thin desktop binary, so the sa
 views run in the desktop window and in the Android `RuneActivity`. `#![deny(unsafe_code)]` at
 the crate root, with `src/android_jni.rs` the single `allow(unsafe_code)` exception (see
 Platforms).
-`src/model.rs`, `src/evm.rs`, `src/chain.rs`, `src/store.rs`, `src/backup.rs` and the
-shared half of `src/keystore.rs` take no Rune types; `src/app.rs` takes only `TextEdit` and
-the `Tx` that `poll` receives. Keep it that way so the logic stays testable without a window.
+`src/model.rs`, `src/evm.rs`, `src/chain.rs`, `src/store.rs`, `src/backup.rs`, `src/qr.rs` and
+the shared half of `src/keystore.rs` take no Rune types; `src/app.rs` takes only `TextEdit`, the
+platform-neutral `FileHandle` a picker returns, and the `Tx` that `poll` receives. Keep it that
+way so the logic stays testable without a window. `src/scan.rs` is the one state module that
+holds Rune's `Pixels`/`Latest` glue; it has no business logic and is exercised through `State`.
 
 ## Finding Rune answers
 
@@ -203,8 +208,9 @@ targets. Desktop is not the default assumption.
   pure-Rust crates; a native crate (the platform key store, TLS, Windows Hello,
   LocalAuthentication) lives behind a module and has a written reason in `Cargo.toml`. The
   documented exceptions are the Android Keystore JNI bridge (`src/android_jni.rs`),
-  `src/gate/windows.rs` (the one `RoInitialize` call WinRT needs on the worker thread) and
-  `src/gate/apple.rs` (the objc2 LocalAuthentication calls); each sets
+  `src/gate/windows.rs` (the one `RoInitialize` call WinRT needs on the worker thread),
+  `src/gate/apple.rs` (the objc2 LocalAuthentication calls) and `src/camera/ios.rs` (the
+  AVFoundation frame delegate and pixel-buffer copy); each sets
   `#![allow(unsafe_code)]`, carries a SAFETY note, and stays off the shared path. Never lift the
   deny for the rest of the app.
 - A target with no implementation yet is a gap to wire, not a reason to exclude it. Keep it
@@ -307,6 +313,15 @@ right.
   MetaMask/Geth and similar wallets can import it. A private key must never reach a file,
   application directory, environment variable, plaintext `Debug`, log or network payload by any
   other path.
+- **A scanned QR fills one recipient, from a known encoding only.** The Send form's scanner
+  accepts a plain `0x` address, an EIP-681 native payment (`ethereum:0x…@137?value=…`) and an
+  EIP-681 ERC-20 transfer, where the recipient is the `address=` query value and never the token
+  contract in front of `/transfer`. Any other scheme or payload fails closed on the scan screen;
+  the QR text is untrusted and never becomes an amount, key or network. The image picker is
+  `Tx::pick_file`, so it works on desktop, Android SAF and iOS; live capture is nokhwa on
+  Linux/Windows/macOS and AVFoundation on iOS, while Android's Rune host has no camera API and
+  shows the image path instead. `src/qr.rs` decodes, `src/camera/` captures and `src/scan.rs`
+  owns the session; a headless scene never opens a device. (`src/qr.rs`, `src/scan.rs`)
 - **The cloud is the only wallet store, and this client is the only client.** Wallet rows live in
   Cloudflare D1 and are reached with `src/remote.rs`: one statement per request, no Worker and no
   relay. The API token is the account's D1 credential — it can read, rewrite and delete every row

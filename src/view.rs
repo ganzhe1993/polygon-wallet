@@ -29,6 +29,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Screen::History => ui::home::history(s, &t),
         Screen::Receive => ui::home::receive(s, &t),
         Screen::Send => ui::home::send(s, &t),
+        Screen::Scan => ui::scan::scan(s, &t),
         Screen::Backup => ui::backup::backup(s, &t),
         Screen::AppSettings => ui::settings::app_settings(s, &t),
         Screen::Password => ui::password::password(s, &t),

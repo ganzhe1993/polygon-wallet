@@ -380,6 +380,61 @@ pub fn wallet(size: f32, color: Color) -> El {
     })
 }
 
+/// Three finder squares and a few data modules: the address-scanner placeholder.
+pub fn qr(size: f32, color: Color) -> El {
+    icon(size, move |[w, _]| {
+        let s = w / BOX;
+        let mut shape = Shape::new();
+        for (x, y) in [(3.0, 3.0), (13.4, 3.0), (3.0, 13.4)] {
+            shape = shape.stroke_with(
+                rect_outline(s, x, y, x + 3.6, y + 3.6),
+                true,
+                1.7 * s,
+                LineCap::Round,
+                color,
+            );
+            shape = shape.fill(rect_fill(s, x + 1.2, y + 1.2, x + 2.4, y + 2.4), color);
+        }
+        shape
+            .fill(rect_fill(s, 13.4, 13.4, 14.8, 14.8), color)
+            .fill(rect_fill(s, 16.1, 13.4, 17.0, 14.8), color)
+            .fill(rect_fill(s, 13.4, 16.1, 14.8, 17.0), color)
+    })
+}
+
+/// A camera body with a lens, for the live-scan status line.
+pub fn camera(size: f32, color: Color) -> El {
+    icon(size, move |[w, _]| {
+        let s = w / BOX;
+        Shape::new()
+            .stroke_with(
+                rect_outline(s, 2.8, 6.2, 17.2, 16.4),
+                true,
+                1.6 * s,
+                LineCap::Round,
+                color,
+            )
+            .stroke_with(
+                path_points(s, &[(7.0, 6.2), (8.2, 4.0), (11.8, 4.0), (13.0, 6.2)]),
+                false,
+                1.6 * s,
+                LineCap::Round,
+                color,
+            )
+            .stroke_with(
+                circle_points(s, 10.0, 11.3, 3.0),
+                true,
+                1.6 * s,
+                LineCap::Round,
+                color,
+            )
+    })
+}
+
+fn rect_fill(s: f32, x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<[f32; 2]> {
+    path_points(s, &[(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+}
+
 fn rect_outline(s: f32, x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<[f32; 2]> {
     let mut pts = path_points(s, &[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
     pts.push(p(s, x0, y0));

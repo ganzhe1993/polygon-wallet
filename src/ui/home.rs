@@ -777,6 +777,12 @@ pub fn send(s: &State, t: &AppTheme) -> El {
                             false,
                         ),
                     ))
+                    .child(ui::secondary(
+                        t,
+                        t!("send.scan"),
+                        "send/scan",
+                        |s: &mut State| s.open_scan(),
+                    ))
                     .child(ui::labelled(
                         &k,
                         t!("send.amount"),

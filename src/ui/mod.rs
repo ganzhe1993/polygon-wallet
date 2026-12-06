@@ -22,6 +22,7 @@ pub mod icons;
 pub mod list;
 pub mod lock;
 pub mod password;
+pub mod scan;
 pub mod settings;
 pub mod setup;
 
@@ -420,6 +421,30 @@ where
         .press(t.line)
         .motion(motion::SNAPPY)
         .on_press(on)
+        .child(text(label).font(LABEL).color(t.text))
+}
+
+/// [`secondary`] for an action that needs the runtime (a file dialog or clipboard read).
+pub fn secondary_tx<F>(t: &AppTheme, label: impl Into<String>, key: &str, on: F) -> El
+where
+    F: Fn(&mut State, &mut rune::Tx) + 'static,
+{
+    let label = label.into();
+    row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .focusable(true)
+        .w_full()
+        .h(46.0)
+        .radius(14.0)
+        .center()
+        .fill(t.surface)
+        .border(1.0, t.line_strong)
+        .hover(t.surface_2)
+        .press(t.line)
+        .motion(motion::SNAPPY)
+        .on_press_tx(on)
         .child(text(label).font(LABEL).color(t.text))
 }
 

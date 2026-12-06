@@ -461,6 +461,48 @@ pub fn is_address(input: &str) -> bool {
     hex.len() == 40 && hex.chars().all(|c| c.is_ascii_hexdigit())
 }
 
+/// The recipient address inside a scanned QR payload, or `None` when it is not an address.
+///
+/// A plain `0x` + 40 hex address is the common case. EIP-681 encodes a native payment as
+/// `ethereum:0x…@137?value=…`, where the target before `@` is the recipient, and an ERC-20
+/// transfer as `ethereum:<token>@137/transfer?address=<recipient>&uint256=…`, where the
+/// `address=` query value is. The two are not interchangeable: a token URI must never fill
+/// its token contract. The payload is untrusted text, so another scheme, a text note or a key
+/// fails closed rather than being pasted into the form.
+pub fn scan_address(input: &str) -> Option<String> {
+    let text = input.trim();
+    let lowered = text.to_ascii_lowercase();
+    let target = if lowered.starts_with("ethereum:") {
+        &text["ethereum:".len()..]
+    } else {
+        text
+    };
+    let target = target
+        .strip_prefix("pay-")
+        .or_else(|| target.strip_prefix("PAY-"))
+        .unwrap_or(target);
+    let end = target
+        .find(['@', '?', '/'])
+        .unwrap_or(target.len());
+    let (address, tail) = target.split_at(end);
+    // An ERC-20 payment URI names the token contract before the path and the real recipient
+    // in `address=`. Filling the contract would send funds to the token itself, so a
+    // `/transfer` URI must carry a valid recipient and never falls back to its target.
+    if tail.contains("/transfer") {
+        if !is_address(address) {
+            return None;
+        }
+        let query = tail.split_once('?')?.1;
+        let recipient = query.split('&').find_map(|pair| {
+            let (name, value) = pair.split_once('=')?;
+            name.eq_ignore_ascii_case("address").then_some(value)
+        })?;
+        return is_address(recipient).then(|| recipient.to_string());
+    }
+    let address = address.trim();
+    is_address(address).then(|| address.to_string())
+}
+
 /// `3 minutes ago` in the active locale, from a millisecond timestamp.
 pub fn relative_time(now_ms: i64, then_ms: i64) -> String {
     let minutes = ((now_ms - then_ms).max(0) / 60_000) as u64;
@@ -631,5 +673,48 @@ mod tests {
     #[test]
     fn fees_are_gas_times_price() {
         assert_eq!(fee_wei(100_000, 30.0), 3_000_000_000_000_000);
+    }
+
+    #[test]
+    fn a_scanned_qr_yields_only_a_recipient_address() {
+        let address = "0x0000000000000000000000000000000000000002";
+        let token = "0x0000000000000000000000000000000000000003";
+        assert_eq!(scan_address(address).as_deref(), Some(address));
+        assert_eq!(
+            scan_address(&format!("ethereum:{address}@137")).as_deref(),
+            Some(address)
+        );
+        assert_eq!(
+            scan_address(&format!("ethereum:pay-{address}@137?value=1")).as_deref(),
+            Some(address)
+        );
+        assert_eq!(
+            scan_address(&format!("  {}  ", address.to_uppercase())).as_deref(),
+            Some(address.to_uppercase().as_str())
+        );
+        // EIP-681 ERC-20: the token contract is the target, so only `address=` may fill the
+        // recipient. Never fill the contract itself, and never fall back to it when malformed.
+        assert_eq!(
+            scan_address(&format!(
+                "ethereum:{token}@137/transfer?address={address}&uint256=1000000"
+            ))
+            .as_deref(),
+            Some(address)
+        );
+        // Another chain's URI, a bare non-address payload and a private key fail closed.
+        assert_eq!(scan_address("bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT"), None);
+        assert_eq!(scan_address("hello"), None);
+        assert_eq!(
+            scan_address("0x1111111111111111111111111111111111111111111111111111111111111111"),
+            None
+        );
+        assert_eq!(
+            scan_address(&format!("ethereum:{token}@137/transfer?uint256=1")),
+            None
+        );
+        assert_eq!(
+            scan_address(&format!("ethereum:0xdeadbeef@137/transfer?address={address}")),
+            None
+        );
     }
 }
