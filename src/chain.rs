@@ -13,10 +13,18 @@ use crate::evm::{self, Eip1559Tx};
 use crate::model::{Asset, Transfer};
 
 /// Public Polygon PoS RPC endpoints, tried in order. The first that answers wins.
+///
+/// Every entry was checked to answer both a single call and the batch `snapshot` sends
+/// (`eth_getBalance` + `balanceOf` calls) on 2026-12-07. `polygon-rpc.com` (401, API key
+/// disabled) and `1rpc.io/matic` (discontinued) were dropped rather than kept as extra
+/// round trips on every failed call.
 const RPC_URLS: &[&str] = &[
     "https://polygon-bor-rpc.publicnode.com",
-    "https://polygon-rpc.com",
-    "https://1rpc.io/matic",
+    "https://rpc-mainnet.matic.quiknode.pro",
+    "https://polygon.gateway.tenderly.co",
+    "https://gateway.tenderly.co/public/polygon",
+    "https://poly.api.pocket.network",
+    "https://polygon.drpc.org",
 ];
 
 /// Blockscout's public Explorer API, used for activity because a plain node has no address index.
