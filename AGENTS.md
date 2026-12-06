@@ -254,7 +254,14 @@ right.
   password. A `NeedsSetup` status blocks until the user turns the method on; only `Unsupported`
   offers the password path. The gate is a presence check, not a key binding, and it stops a person
   at an unlocked desktop, not code running as the user. The app-password fallback verifies against
-  the vault copy; it never calls the cloud.
+  the vault copy; it never calls the cloud. Android is deferred to Rune, not a gap to fill here:
+  the host's Activity is the only place a `BiometricPrompt` can attach, so
+  `src/gate/unsupported.rs` keeps the typed app-password path until upstream has an API. The
+  request is filed as https://github.com/anomalyco/rune/issues/4093 (2026-12-07). Do not add a
+  custom `RuneActivity` subclass or a second JNI bridge for this. If Android system unlock is
+  asked for again, first bump every Rune entry to the latest upstream rev and read that issue;
+  if it is fixed, use the framework API and delete `src/gate/unsupported.rs`; if it is still
+  open, leave the password fallback.
 - **One wallet password, one sealed row per wallet.** The password derives an Argon2id key that
   seals a random master; the master seals every wallet's key and its profile. The two secrets —
   password and API token — reach `keystore::Vault` (the system vault, or Android Keystore
@@ -583,6 +590,10 @@ Checked against `5df9b6d` (2026-12-05); re-verify with **Finding Rune answers** 
   (`src/gate/linux.rs`)
 - **Rune's Android host exposes no activity or `BiometricPrompt` hook.** The gate reports
   `Unsupported` and the lock falls back to the typed app password until the host grows one.
+  Upstream request: https://github.com/anomalyco/rune/issues/4093 (2026-12-07), checked at
+  `e7ed160`. This is upstream-blocked, not an app gap: do not add a custom `RuneActivity`
+  subclass or a second JNI bridge. When it comes up again, bump all Rune entries to the latest
+  rev and read the issue first; a fixed upstream API replaces `src/gate/unsupported.rs`.
   (`src/gate/unsupported.rs`, `crates/rune/src/platform/android/host.rs`)
 - **`LAContext.evaluatePolicy` answers on a private queue.** Keep the context alive, send the
   reply through a channel, and block the worker with a timeout. `DeviceOwnerAuthentication`
