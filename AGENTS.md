@@ -9,18 +9,15 @@ operation. The backup is a standard Ethereum keystore JSON. This file is about *
 against is the pinned Rune checkout (see **Finding Rune answers**), with `crates/rune/README.md`
 and `examples/` for the framework, and `crates/rune-kit/README.md` for components.
 
-The interface map — screens, keys, navigation, the `store.rs`/`keystore.rs` seams, and what is
-not built yet — is `docs/ui.md`. The product spec is `docs/POLYGON_WALLET_TASK.md`; its §4 is the
-key-storage model. A behaviour, key or copy change updates `docs/ui.md` (and the spec when they
-disagree) in the same commit: a screen that disagrees with those documents is a bug, not a
-variant.
+The screens, their keys and the state machine live in `src/ui/`, `src/view.rs` and
+`src/app.rs`; key storage is `src/keystore.rs` + `src/seal.rs`. A screen that disagrees with
+this file's rules is a bug, not a variant.
 
 ## Where rules live
 
 Keep this file for stable, project-wide agent rules. Put concrete feature-implementation design —
 especially counterintuitive choices — in a comment at the relevant code, not in this file; explain
 why it is written that way so readers do not accidentally change it through not understanding.
-Required behaviour and copy documentation still go in `docs/ui.md` (and the spec when they disagree).
 
 ## Commands
 
@@ -94,8 +91,6 @@ src/theme.rs     AppTheme (dark/light), Kit, metrics, gradients
 src/i18n.rs      t!/tn!/tf over the catalogs, process-wide locale, test_guard
 build.rs         locales/app/*.json → OUT_DIR/locales.rs; fails on a missing key or placeholder
 locales/app/     en (source + fallback), zh-CN, zh-TW, ko, ja, ru, es, pt, hi
-docs/ui.md       screens, keys, navigation, the store.rs and keystore.rs seams
-docs/POLYGON_WALLET_TASK.md  product spec and key-storage model
 scripts/check-keys.py  code ↔ catalogs checker (run by ./dev.sh --check)
 android/         AndroidManifest + launcher icons (package dev.polygon.wallet)
 android.sh       no-Gradle APK build / install / launch (mirrors rune's android-run.sh)
@@ -148,8 +143,8 @@ What makes a lookup fast:
 - `$R/scripts/app-audit .` scans this repo for startup and frame-budget pitfalls (heuristics;
   `--strict` exits 1 on a finding). Run it before claiming a perf win.
 - **Never write into `~/.cargo/git/checkouts/`.** It is a Cargo cache: a rev bump deletes it. Put
-  app-specific conclusions in this file's matching section, framework conclusions in **Learnings**
-  with the file that proves them, and durable UI facts in `docs/ui.md`.
+  app-specific conclusions in this file's matching section and framework conclusions in
+  **Learnings** with the file that proves them.
 
 ## Platforms
 
@@ -298,8 +293,7 @@ right.
   (`time.minutes`/`time.hours`/`time.days`). Never `to_string()` a count into a sentence, and never
   hand-build an "ago" string in a view: `tick` decides the bucket, the view formats it.
 - Keep one register and one glossary per language. A new or changed term is updated in all nine
-  catalogs in the same change, not only in the string being edited; terminology follows
-  `docs/ui.md` and the product spec.
+  catalogs in the same change, not only in the string being edited.
 - Adding a language: copy `en.json` to `locales/app/<tag>.json`, translate every key, add the tag
   and its `NATIVE_NAMES` entry in `src/i18n.rs`, add `(tag, CONST)` to `LOCALES` in `build.rs`,
   then run `cargo test && python3 scripts/check-keys.py`.

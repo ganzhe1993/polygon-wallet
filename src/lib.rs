@@ -10,7 +10,7 @@
 //! from Polygon over JSON-RPC, signs EIP-1559 transfers and broadcasts them. `src/chain.rs` is
 //! the network/chain seam, `src/seal.rs` + `src/keys.rs` own the password envelope,
 //! `src/keystore.rs` is the only key store and `src/store.rs` keeps the public wallet records.
-//! See `docs/ui.md`.
+//! The screens live in `src/ui/`; the state machine is `src/app.rs`.
 
 // Deny, not forbid: `android_jni` is the single module allowed to hold the raw JNI pointers
 // Android's Keystore-backed credential store needs. Every other module is safe code.
