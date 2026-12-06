@@ -814,6 +814,31 @@ mod tests {
     }
 
     #[test]
+    fn a_dialog_scrim_covers_the_desktop_titlebar() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_tx_detail(&mut rt.state);
+        let band = theme::metrics::TITLEBAR_H;
+        rt.set_viewport((model::PHONE_W, model::PHONE_H + band), 2.0);
+        settle(&mut rt);
+
+        // The scrim is a sibling of the band, not a child of the phone, so it dims the whole
+        // window. Parenting it to the phone left the band bright and live above a modal.
+        let scrim = rt.presented("tx-detail").expect("the detail scrim").0;
+        assert_eq!(scrim[1], 0.0, "the scrim starts at the window top: {scrim:?}");
+        assert_eq!(
+            scrim[3],
+            model::PHONE_H + band,
+            "the scrim covers the band and the phone: {scrim:?}"
+        );
+        let panel = rt.presented("tx-detail/panel").expect("the detail panel").0;
+        assert!(
+            panel[1] >= band,
+            "the dialog is centred below the band, not on it: {panel:?}"
+        );
+    }
+
+    #[test]
     fn the_new_action_hugs_the_right_edge_of_the_note() {
         let _locale = i18n::test_guard();
         let rt = rt(State::with_fixtures());

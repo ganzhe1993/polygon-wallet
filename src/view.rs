@@ -38,31 +38,21 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
     };
 
-    let mut phone = el().key("phone").w_full().fill(t.bg).child(screen);
-    if let Some(message) = s.toast {
-        phone = phone.child(toast_layer(&t, message));
-    }
-    if s.screen == Screen::Home && s.wallet_detail.removing {
-        phone = phone.child(remove_sheet(s, &t));
-    }
-    if let Some(transfer) = s.tx_detail.as_ref() {
-        phone = phone.child(ui::home::tx_detail(
-            &t,
-            transfer,
-            s.wallet().map_or(0, |wallet| wallet.created_at),
-            s.network,
-        ));
-    }
+    let phone = el().key("phone").w_full().fill(t.bg).child(screen);
 
     // A desktop window gets our own titlebar band above the phone, and the phone below keeps
     // its fixed 390 x 844 layout. The band's height also identifies the desktop shell before
     // the native window exists: `fit_content_height` measures the view while `chrome_insets()`
     // still reports zero, and the desktop window opens at band + phone (see `main`). Headless
     // runs and platforms that keep their native frame open at the phone's own height.
-    if has_titlebar(cx) {
+    let mut root = if has_titlebar(cx) {
+        // The band is a sibling of the phone, so a layer parented to the phone would leave it
+        // undimmed and clickable while the dialog below is modal. Everything floating is
+        // attached to `root` instead (see below), which spans the band and the phone.
         col()
             .key("window")
             .w_full()
+            .h(crate::model::PHONE_H + crate::theme::metrics::TITLEBAR_H)
             .fill(t.bg)
             .child(ui::titlebar(&t))
             .child(phone.h(crate::model::PHONE_H))
@@ -84,7 +74,25 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .pb(bottom)
             .pl(left)
             .child(phone.h(height))
+    };
+
+    // Floating layers are siblings of the screen above, not children of the phone: their
+    // `.absolute(0.0, 0.0).w_full().h_full()` then covers the whole window, titlebar included.
+    if let Some(message) = s.toast {
+        root = root.child(toast_layer(&t, message));
     }
+    if s.screen == Screen::Home && s.wallet_detail.removing {
+        root = root.child(remove_sheet(s, &t));
+    }
+    if let Some(transfer) = s.tx_detail.as_ref() {
+        root = root.child(ui::home::tx_detail(
+            &t,
+            transfer,
+            s.wallet().map_or(0, |wallet| wallet.created_at),
+            s.network,
+        ));
+    }
+    root
 }
 
 /// Whether this window draws the desktop shell's titlebar band above the phone.
