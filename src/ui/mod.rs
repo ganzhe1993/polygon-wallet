@@ -20,6 +20,7 @@ pub mod guide;
 pub mod home;
 pub mod icons;
 pub mod list;
+pub mod lock;
 pub mod password;
 pub mod settings;
 pub mod setup;

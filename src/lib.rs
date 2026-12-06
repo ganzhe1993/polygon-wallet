@@ -25,6 +25,7 @@ mod app;
 mod backup;
 mod chain;
 mod evm;
+mod gate;
 mod i18n;
 mod keys;
 mod keystore;
@@ -38,7 +39,7 @@ mod theme;
 mod ui;
 mod view;
 
-use app::{BackupStage, Screen, SendStage, State};
+use app::{BackupStage, LockStage, Screen, SendStage, State};
 use model::{Asset, SignPhase};
 use rune::{App, AppSpec, TextEdit, WindowOptions};
 use zeroize::Zeroizing;
@@ -94,7 +95,7 @@ pub fn start() {
     let handle = app.handle();
     app.on_ready(move |_window| {
         handle.update(|state: &mut State, tx: &mut rune::Tx| {
-            state.after_ready();
+            state.begin_unlock();
             tx.instant();
         });
     })
@@ -107,6 +108,10 @@ pub fn start() {
 const SCENES: &[(&str, fn(&mut State))] = &[
     ("list", scene_list),
     ("list-empty", scene_list_empty),
+    ("lock-checking", scene_lock_checking),
+    ("lock-setup", scene_lock_setup),
+    ("lock-denied", scene_lock_denied),
+    ("lock-password", scene_lock_password),
     ("setup-password", scene_setup_password),
     ("setup-cloud", scene_setup_cloud),
     ("setup-cloud-account", scene_setup_cloud_account),
@@ -154,7 +159,8 @@ const SCENE_TX_HASH: &str = "0x0000000000000000000000000000000000000000000000000
 
 fn scene_wallets(s: &mut State) {
     s.is_scene = true;
-    // Scenes never run the setup gate and never touch the cloud: they draw a fixed wallet.
+    // Scenes never run the launch lock, the setup gate or the cloud: they draw a fixed wallet.
+    s.lock.stage = LockStage::Unlocked;
     s.ready = true;
     s.wallets = vec![model::Wallet {
         address: SCENE_WALLET.into(),
@@ -171,12 +177,42 @@ fn scene_list(s: &mut State) {
 
 fn scene_list_empty(s: &mut State) {
     s.is_scene = true;
+    s.lock.stage = LockStage::Unlocked;
     s.ready = true;
     s.wallets.clear();
 }
 
+fn scene_lock_checking(s: &mut State) {
+    s.is_scene = true;
+    s.ready = false;
+    s.lock.stage = LockStage::Checking;
+}
+
+fn scene_lock_setup(s: &mut State) {
+    s.is_scene = true;
+    s.ready = false;
+    s.lock.stage = LockStage::NeedsSetup;
+    s.lock.has_password = true;
+}
+
+fn scene_lock_denied(s: &mut State) {
+    s.is_scene = true;
+    s.ready = false;
+    s.lock.stage = LockStage::Denied;
+    s.lock.error = Some("lock.denied");
+}
+
+fn scene_lock_password(s: &mut State) {
+    s.is_scene = true;
+    s.ready = false;
+    s.lock.stage = LockStage::Unsupported;
+    s.lock.has_password = true;
+    s.lock.password = TextEdit::new("correct horse battery");
+}
+
 fn scene_create_name(s: &mut State) {
     s.is_scene = true;
+    s.lock.stage = LockStage::Unlocked;
     s.ready = true;
     s.start_create();
     s.create.name = TextEdit::new("Wallet");
@@ -184,6 +220,7 @@ fn scene_create_name(s: &mut State) {
 
 fn scene_setup_password(s: &mut State) {
     s.is_scene = true;
+    s.lock.stage = LockStage::Unlocked;
     s.ready = false;
     s.screen = Screen::Setup;
     s.setup.step = crate::app::SetupStep::Password;
@@ -389,6 +426,7 @@ fn scene_backup_hi(s: &mut State) {
 
 fn scene_settings_app(s: &mut State) {
     s.is_scene = true;
+    s.lock.stage = LockStage::Unlocked;
     s.ready = true;
     s.cf_account = "023e105f4ecef8ad9ca31a8372d0c353".into();
     s.cf_database = "8d2f7e2a-0000-4000-8000-000000000000".into();
@@ -417,6 +455,7 @@ fn scene_guide_hi(s: &mut State) {
 fn scene_password_change(s: &mut State) {
     scene_wallets(s);
     s.open_password_change();
+    s.password_form.current = TextEdit::new("correct horse battery");
     s.password_form.new = TextEdit::new("a longer password");
     s.password_form.confirm = TextEdit::new("a longer password");
 }
@@ -1524,9 +1563,14 @@ mod tests {
         install_key(&mut state, &address, [0x33u8; 32]);
         state.open_password_change();
         let mut rt = rt(state);
+        rt.state.password_form.current = TextEdit::new(TEST_APP_PASSWORD);
         rt.state.password_form.new = TextEdit::new("a longer password");
         rt.state.password_form.confirm = TextEdit::new("a longer password");
         settle(&mut rt);
+        assert!(
+            rt.presented("password/current").is_some(),
+            "the current password is asked for"
+        );
         tap(&mut rt, "password/submit");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while rt.state.password_form.working && std::time::Instant::now() < deadline {
@@ -1941,6 +1985,12 @@ mod tests {
         assert!(rt.find("as/api-token").is_none(), "no old R2 token field");
         assert!(rt.find("as/bucket").is_none(), "no bucket field");
         assert!(rt.find("as/cloud").is_some(), "the cloud block is here");
+        assert!(
+            rt.find("as/reveal-password").is_none(),
+            "the saved password is never shown from settings"
+        );
+        assert!(rt.find("as/hide-password").is_none());
+        assert!(rt.find("as/password-card").is_none());
         assert!(rt.find("as/about").is_some());
         assert!(rt.find("as/guide").is_some(), "About opens the wallet guide");
         assert!(rt.find("as/lang/0").is_some());
@@ -2051,5 +2101,68 @@ mod tests {
         let wallet = State::with_fixtures().wallets.remove(0);
         assert!(model::is_address(&wallet.address));
         assert!(wallet.name.len() > 0);
+    }
+
+    #[test]
+    fn a_launch_waits_for_the_system_gate() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        state.lock.stage = LockStage::Checking;
+        state.ready = false;
+        state.screen = Screen::List;
+        state.gate = std::sync::Arc::new(crate::gate::FakeGate::new(
+            crate::gate::GateStatus::Ready,
+            false,
+        ));
+        state.begin_unlock();
+        let mut rt = rt(state);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while rt.state.lock.stage == LockStage::Checking && std::time::Instant::now() < deadline {
+            rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(rt.state.lock.stage, LockStage::Denied);
+        assert!(
+            rt.presented("lock/retry").is_some(),
+            "a denied attempt stays on the lock screen"
+        );
+
+        rt.state.gate = std::sync::Arc::new(crate::gate::FakeGate::new(
+            crate::gate::GateStatus::Ready,
+            true,
+        ));
+        tap(&mut rt, "lock/retry");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while rt.state.lock.stage == LockStage::Checking && std::time::Instant::now() < deadline {
+            rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(rt.state.lock.stage, LockStage::Unlocked);
+        assert!(rt.find("screen/lock").is_none(), "the lock leaves the window");
+    }
+
+    #[test]
+    fn an_unsupported_gate_falls_back_to_the_app_password() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        let vault = state.vault.clone().unwrap();
+        crate::keys::save_password(&*vault, "correct horse battery").unwrap();
+        state.lock.stage = LockStage::Unsupported;
+        state.lock.has_password = true;
+        state.ready = false;
+        state.screen = Screen::List;
+        state.gate = std::sync::Arc::new(crate::gate::FakeGate::new(
+            crate::gate::GateStatus::Unsupported,
+            false,
+        ));
+        let mut rt = rt(state);
+        assert!(rt.find("lock/password").is_some());
+
+        type_into(&mut rt, "lock/password", "wrong password");
+        tap(&mut rt, "lock/password-action");
+        assert_eq!(rt.state.lock.stage, LockStage::Unsupported);
+        assert_eq!(rt.state.lock.error, Some("lock.wrong_password"));
+
+        type_into(&mut rt, "lock/password", "correct horse battery");
+        tap(&mut rt, "lock/password-action");
+        assert_eq!(rt.state.lock.stage, LockStage::Unlocked);
     }
 }

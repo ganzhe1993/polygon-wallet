@@ -14,6 +14,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::backup::{self, BackupError};
 use crate::chain::{self, ActivityCursor, ActivityPage, Chain, ChainError, Fees, Snapshot};
+use crate::gate;
 use crate::keys::{self, KeyError};
 use crate::keystore::{self, Vault, VaultError};
 use crate::model::{self, Asset, Network, SendFailure, SignPhase, Transfer, Wallet};
@@ -43,6 +44,52 @@ pub enum Screen {
     Password,
     /// How to use the wallet and the cautions that keep the key safe; opened from Settings.
     Guide,
+}
+
+/// The launch lock. The system gate runs before any wallet screen is drawn; when the platform
+/// has no callable method, the typed app password takes its place.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LockStage {
+    /// The status check and the system prompt are running on a worker thread.
+    Checking,
+    /// A method is enrolled, but the last prompt was cancelled or failed.
+    Denied,
+    /// The platform has the capability but nothing is enrolled.
+    NeedsSetup,
+    /// No platform gate; the lock screen asks for the app password.
+    Unsupported,
+    /// Passed. The setup/list decision runs next.
+    Unlocked,
+}
+
+pub struct LockState {
+    pub stage: LockStage,
+    /// The fallback field. Cleared and overwritten on every route out.
+    pub password: TextEdit,
+    pub error: Option<&'static str>,
+    /// Whether the vault already holds an app password. Read once at launch so the view stays
+    /// pure; updated only by the setup path (which unlocks before it runs).
+    pub has_password: bool,
+}
+
+impl Default for LockState {
+    fn default() -> Self {
+        Self {
+            stage: LockStage::Checking,
+            password: TextEdit::new(""),
+            error: None,
+            has_password: false,
+        }
+    }
+}
+
+/// What the gate worker reports to the tick.
+enum LockEvent {
+    Granted,
+    Denied,
+    Unavailable,
+    NeedsSetup,
+    Unsupported,
 }
 
 /// 底部大菜单的两个一级入口。所有屏幕都归到其中一个之下。
@@ -151,8 +198,10 @@ impl Default for BackupForm {
     }
 }
 
-/// 修改 app 密码页的临时表单。旧密码从系统保险柜读取，所以只有新密码两栏。
+/// 修改 app 密码页的临时表单。旧密码必须现场输入，并拿云端主记录验一遍，
+/// 所以是三栏：旧、新、确认。
 pub struct PasswordForm {
+    pub current: TextEdit,
     pub new: TextEdit,
     pub confirm: TextEdit,
     pub error: Option<&'static str>,
@@ -162,6 +211,7 @@ pub struct PasswordForm {
 impl Default for PasswordForm {
     fn default() -> Self {
         Self {
+            current: TextEdit::new(""),
             new: TextEdit::new(""),
             confirm: TextEdit::new(""),
             error: None,
@@ -476,6 +526,11 @@ pub struct State {
     pub backup: BackupForm,
     pub password_form: PasswordForm,
     pub setup: SetupForm,
+    /// The launch lock. Checking until the system gate answers.
+    pub lock: LockState,
+    /// The platform system gate; tests replace it with a fake.
+    pub gate: Arc<dyn gate::SystemGate>,
+    lock_task: Option<Receiver<LockEvent>>,
     /// Both secrets are in the system vault and the database id is known, so the screens may be
     /// drawn. Until this is true the setup gate owns the window.
     pub ready: bool,
@@ -488,8 +543,6 @@ pub struct State {
     /// The last cloud failure, drawn as a banner with Retry.
     pub cloud_error: Option<&'static str>,
     pub loading: bool,
-    /// The saved password shown in settings, only while the user is looking at it.
-    pub revealed_password: Option<Zeroizing<String>>,
     pub layout: UiLayout,
     pub language_open: bool,
     pub toast: Option<&'static str>,
@@ -539,16 +592,19 @@ pub use crate::model::now_ms;
 
 impl Default for State {
     fn default() -> Self {
-        // The window opens on the setup gate until both secrets exist. With them, the cloud is
-        // the only source of the wallet list, and the first read starts in `on_ready` so a
-        // headless scene run never touches the network.
+        // The window opens on the lock screen. The system gate runs from on_ready (skipped by
+        // headless scene runs), and only its success runs the setup/list decision. The vault is
+        // read once here to know whether the password fallback is usable, never in the view.
         #[cfg(test)]
         let mut state = Self::with_test_layers(Vec::new());
         #[cfg(not(test))]
         let state = {
             let mut state = Self::with_wallets(Vec::new());
             state.apply_prefs(&crate::prefs::load());
-            state.check_setup();
+            state.lock.has_password = state
+                .vault
+                .as_deref()
+                .is_some_and(|vault| keys::saved_password(vault).is_ok());
             state
         };
         #[cfg(test)]
@@ -588,6 +644,8 @@ impl State {
         state.cf_account = "test-account".into();
         state.cf_database = "test-database".into();
         state.ready = true;
+        state.lock.stage = LockStage::Unlocked;
+        state.gate = Arc::new(gate::FakeGate::new(gate::GateStatus::Ready, true));
         state
     }
 
@@ -606,13 +664,15 @@ impl State {
             backup: BackupForm::default(),
             password_form: PasswordForm::default(),
             setup: SetupForm::default(),
+            lock: LockState::default(),
+            gate: gate::platform(),
+            lock_task: None,
             ready: false,
             remote: None,
             cf_account: String::new(),
             cf_database: String::new(),
             cloud_error: None,
             loading: false,
-            revealed_password: None,
             layout: UiLayout::default(),
             language_open: false,
             toast: None,
@@ -678,7 +738,6 @@ impl State {
 
     /// 底部大菜单的入口：总回到该菜单的默认页。
     pub fn show_menu(&mut self, menu: Menu) {
-        self.revealed_password = None;
         match menu {
             Menu::Wallet => self.show_wallet_list(),
             Menu::Settings => self.open_app_settings(),
@@ -727,7 +786,6 @@ impl State {
 
     /// One step back, per screen.
     pub fn back(&mut self) {
-        self.revealed_password = None;
         match self.screen {
             Screen::List => {}
             // The gate has no exit: without both secrets there is nothing to show.
@@ -995,8 +1053,8 @@ impl State {
 
     // ------------------------------------------------------------- password flow
 
-    /// Opens the change form. The current password comes from the vault, so it is not asked
-    /// again; only the replacement is typed.
+    /// Opens the change form. The current password must be typed again: the vault already
+    /// holds it, but an unlocked window must not be enough to replace it.
     pub fn open_password_change(&mut self) {
         self.password_form = PasswordForm::default();
         self.password_task = None;
@@ -1004,6 +1062,7 @@ impl State {
     }
 
     pub fn reset_password_form(&mut self) {
+        self.password_form.current.text.zeroize();
         self.password_form.new.text.zeroize();
         self.password_form.confirm.text.zeroize();
         self.password_form = PasswordForm::default();
@@ -1012,7 +1071,12 @@ impl State {
 
     /// Validates the typed fields, then re-seals the master and updates the vault on a worker.
     pub fn password_begin(&mut self) {
+        let old = self.password_form.current.text.clone();
         let new = self.password_form.new.text.clone();
+        if old.is_empty() {
+            self.password_form.error = Some("password.old_required");
+            return;
+        }
         if new.chars().count() < MIN_PASSWORD {
             self.password_form.error = Some("password.short");
             return;
@@ -1025,14 +1089,16 @@ impl State {
             self.password_form.error = Some("create.vault_unavailable");
             return;
         };
+        let old = Zeroizing::new(old);
         let new = Zeroizing::new(new);
+        self.password_form.current.text.zeroize();
         self.password_form.new.text.zeroize();
         self.password_form.confirm.text.zeroize();
         self.password_form = PasswordForm::default();
         self.password_form.working = true;
         let (sender, receiver) = channel();
         std::thread::spawn(move || {
-            let event = match keys::change_password(&*vault, &*remote, &new) {
+            let event = match keys::change_password(&*vault, &*remote, &old, &new) {
                 Ok(()) => PasswordEvent::Done,
                 Err(error) => PasswordEvent::Failed(password_failure(error)),
             };
@@ -1057,12 +1123,132 @@ impl State {
         true
     }
 
+    // ---------------------------------------------------------------- launch lock
+
+    /// Whether the lock is still in front of the wallet. The view draws the lock whenever this is
+    /// true, before it looks at `ready`, so no screen can be reached around it.
+    pub fn locked(&self) -> bool {
+        self.lock.stage != LockStage::Unlocked
+    }
+
+    /// The first thing a normal launch does, from `on_ready`: ask the platform gate. A scene and
+    /// the test build skip it; the lock screen's Retry uses `retry_unlock`.
+    pub fn begin_unlock(&mut self) {
+        if self.is_scene || !self.locked() {
+            return;
+        }
+        self.lock.stage = LockStage::Checking;
+        self.lock.error = None;
+        self.spawn_gate();
+    }
+
+    /// Asks again after a cancel or a failed attempt. Does nothing while a prompt is in flight.
+    pub fn retry_unlock(&mut self) {
+        if self.lock_task.is_some() {
+            return;
+        }
+        self.lock.stage = LockStage::Checking;
+        self.lock.error = None;
+        self.spawn_gate();
+    }
+
+    /// Runs `status` + `unlock` off the UI thread; `tick` applies the answer.
+    fn spawn_gate(&mut self) {
+        let gate = self.gate.clone();
+        let (sender, receiver) = channel();
+        std::thread::spawn(move || {
+            let event = match gate.status() {
+                gate::GateStatus::Ready => match gate.unlock() {
+                    Ok(()) => LockEvent::Granted,
+                    Err(gate::GateError::Denied) => LockEvent::Denied,
+                    Err(gate::GateError::Unavailable) => LockEvent::Unavailable,
+                },
+                gate::GateStatus::NeedsSetup => LockEvent::NeedsSetup,
+                gate::GateStatus::Unsupported => LockEvent::Unsupported,
+            };
+            let _ = sender.send(event);
+        });
+        self.lock_task = Some(receiver);
+    }
+
+    fn apply_lock_event(&mut self, event: LockEvent) {
+        self.lock_task = None;
+        match event {
+            LockEvent::Granted => self.finish_unlock(),
+            LockEvent::Denied => {
+                self.lock.stage = LockStage::Denied;
+                self.lock.error = Some("lock.denied");
+            }
+            LockEvent::Unavailable => {
+                self.lock.stage = LockStage::Denied;
+                self.lock.error = Some("lock.unavailable");
+            }
+            LockEvent::NeedsSetup => {
+                self.lock.stage = LockStage::NeedsSetup;
+                self.lock.error = None;
+            }
+            LockEvent::Unsupported => {
+                self.lock.stage = LockStage::Unsupported;
+                self.lock.error = None;
+            }
+        }
+    }
+
+    /// The only route out of the lock: mark it passed, then decide setup vs. list and start the
+    /// first cloud read if this device is configured.
+    fn finish_unlock(&mut self) {
+        self.lock.stage = LockStage::Unlocked;
+        self.lock.error = None;
+        self.clear_lock_password();
+        self.check_setup();
+        self.after_ready();
+    }
+
+    /// Opens the OS page where the method is enrolled, when the platform has one.
+    pub fn open_gate_settings(&mut self) {
+        let _ = self.gate.open_setup();
+    }
+
+    /// No password has been set yet: the setup gate will ask for one. Only reachable on a
+    /// platform without a callable system lock, so this never bypasses an available gate.
+    pub fn continue_to_setup(&mut self) {
+        self.finish_unlock();
+    }
+
+    /// Verifies the typed app password against the vault copy. The system gate stays the only
+    /// path when one is available; this exists for platforms that report Unsupported.
+    pub fn unlock_with_password(&mut self) {
+        if !self.lock.has_password {
+            self.finish_unlock();
+            return;
+        }
+        let typed = self.lock.password.text.clone();
+        if typed.is_empty() {
+            self.lock.error = Some("lock.password_empty");
+            return;
+        }
+        let Some(vault) = self.vault.clone() else {
+            self.lock.error = Some("lock.wrong_password");
+            return;
+        };
+        match keys::saved_password(&*vault) {
+            Ok(saved) if saved.as_str() == typed => self.finish_unlock(),
+            _ => {
+                self.clear_lock_password();
+                self.lock.error = Some("lock.wrong_password");
+            }
+        }
+    }
+
+    fn clear_lock_password(&mut self) {
+        self.lock.password.text.zeroize();
+        self.lock.password = TextEdit::new("");
+    }
+
     // ---------------------------------------------------------------- local gate
 
-    /// Runs at launch, after preferences are applied: the vault check and the setup decision.
-    /// No network, so a headless scene run is unaffected. Only `Default` calls it, which the
-    /// test build does not use, hence the allow.
-    #[allow(dead_code)]
+    /// Runs after the lock passes: the vault check and the setup decision. No network, so a
+    /// headless scene run is unaffected.
     fn check_setup(&mut self) {
         self.ready = false;
         self.screen = Screen::Setup;
@@ -1309,18 +1495,6 @@ impl State {
         self.load_wallets();
     }
 
-    /// Shows the password saved in the vault until the screen is left. It exists so the user can
-    /// write the one secret that cannot be reset into a password manager.
-    pub fn reveal_password(&mut self) {
-        self.revealed_password = self
-            .vault
-            .as_ref()
-            .and_then(|vault| keys::saved_password(&**vault).ok());
-    }
-
-    pub fn hide_password(&mut self) {
-        self.revealed_password = None;
-    }
     /// Opens the paginated history for the selected wallet. The first page the home screen
     /// already fetched is the seed; if no read has landed yet, this fetches the first page so
     /// there is a cursor to continue from.
@@ -1907,6 +2081,31 @@ impl State {
             self.now = now;
             changed = true;
         }
+
+        // The launch lock: one answer from the gate worker. While it runs, poll keeps waking so
+        // the answer lands even when nothing else is animating.
+        let mut lock_event = None;
+        let mut lock_connected = true;
+        if let Some(receiver) = &self.lock_task {
+            match receiver.try_recv() {
+                Ok(event) => lock_event = Some(event),
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => lock_connected = false,
+            }
+        }
+        if let Some(event) = lock_event {
+            self.apply_lock_event(event);
+            changed = true;
+        } else if !lock_connected {
+            self.lock_task = None;
+            self.lock.stage = LockStage::Denied;
+            self.lock.error = Some("lock.denied");
+            changed = true;
+        }
+        if self.lock_task.is_some() {
+            tx.wake_at(clock + 0.1);
+        }
+
         if matches!(self.screen, Screen::List | Screen::Home | Screen::History) {
             // "3 minutes ago" ages on its own; one wake a minute keeps it honest without a loop.
             tx.wake_at(clock + 60.0);
@@ -2219,6 +2418,8 @@ fn password_failure(error: KeyError) -> &'static str {
     match error {
         KeyError::Vault(VaultError::Unavailable) => "create.vault_unavailable",
         KeyError::Vault(_) | KeyError::Record | KeyError::Key => "password.failed",
+        // The typed current password is checked against the cloud master, not the vault.
+        KeyError::WrongPassword => "password.wrong",
         other => cloud_failure(other),
     }
 }
@@ -2366,6 +2567,7 @@ mod tests {
             "password.wrong",
             "password.failed",
             "password.not_set",
+            "password.old_required",
             "setup.err_ack",
             "setup.err_credentials",
             "toast.password_changed",
@@ -2374,6 +2576,7 @@ mod tests {
             "toast.cloud_failed",
             "cloud.err_account",
             "cloud.err_auth",
+            "cloud.err_conflict",
             "cloud.err_missing",
             "cloud.err_network",
 
@@ -2404,6 +2607,21 @@ mod tests {
         );
         assert_eq!(state.setup.error, Some("cloud.err_account"));
         assert_eq!(state.setup.step, SetupStep::Cloud, "still on the cloud step");
+    }
+
+    #[test]
+    fn a_password_change_needs_the_current_password_typed_first() {
+        let mut state = unlocked_state();
+        state.open_password_change();
+        state.password_form.new = TextEdit::new("a longer password");
+        state.password_form.confirm = TextEdit::new("a longer password");
+
+        state.password_begin();
+        assert_eq!(state.password_form.error, Some("password.old_required"));
+        assert!(
+            state.password_task.is_none(),
+            "nothing is sent without the current password"
+        );
     }
 
     /// Both test doubles, with the app password bound to a fresh master, so an operation that

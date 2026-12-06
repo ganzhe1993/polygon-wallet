@@ -45,6 +45,8 @@ pub enum RemoteError {
     /// The token cannot name a single account, so every D1 route (which carries the account
     /// id) stays out of reach until the user supplies it.
     Account,
+    /// A guarded write lost to a newer revision from another device.
+    Conflict,
 }
 
 impl From<RemoteError> for &'static str {
@@ -55,6 +57,7 @@ impl From<RemoteError> for &'static str {
             RemoteError::Network => "cloud.err_network",
             RemoteError::Api => "cloud.err_data",
             RemoteError::Account => "cloud.err_account",
+            RemoteError::Conflict => "cloud.err_conflict",
         }
     }
 }
@@ -357,7 +360,7 @@ impl Remote for D1 {
     }
 
     fn put_master(&self, record: &[u8]) -> Result<(), RemoteError> {
-        self.query(
+        let (_, changes) = self.query(
             "INSERT INTO meta (k, v, rev) VALUES ('master', ?, ?) \
              ON CONFLICT(k) DO UPDATE SET v = excluded.v, rev = excluded.rev \
              WHERE excluded.rev > meta.rev",
@@ -366,6 +369,11 @@ impl Remote for D1 {
                 json!(self.next_rev()),
             ],
         )?;
+        if changes == 0 {
+            // The guard lost: another device wrote a newer master. Reporting success would let
+            // the caller save a new password the cloud does not accept.
+            return Err(RemoteError::Conflict);
+        }
         Ok(())
     }
 
@@ -676,6 +684,10 @@ mod tests {
         assert_eq!(
             &*<&'static str>::from(RemoteError::Account),
             "cloud.err_account"
+        );
+        assert_eq!(
+            &*<&'static str>::from(RemoteError::Conflict),
+            "cloud.err_conflict"
         );
     }
 }

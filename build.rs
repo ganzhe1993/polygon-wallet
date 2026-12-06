@@ -21,7 +21,11 @@ const LOCALES: &[(&str, &str)] = &[
 ];
 
 fn main() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("locales/app");
+    // Read the manifest dir at run time, not with env!: the compiled build-script binary is
+    // cached in the shared target dir, and a worktree build would otherwise keep pointing at
+    // the worktree path after it is gone.
+    let manifest = std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
+    let dir = PathBuf::from(manifest).join("locales/app");
     println!("cargo:rerun-if-changed=locales/app");
 
     let mut catalogs: Vec<(&str, BTreeMap<String, String>)> = Vec::new();

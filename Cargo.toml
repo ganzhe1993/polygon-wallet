@@ -69,9 +69,18 @@ zbus-secret-service-keyring-store = { version = "1", features = ["rt-async-io-cr
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-native-keyring-store = "1"
+# Windows Hello for the launch lock. UserConsentVerifier is a WinRT class; RoInitialize gives
+# the worker thread its apartment. The single unsafe call is documented in src/gate/windows.rs.
+windows = { version = "0.62", features = ["Security_Credentials_UI", "Win32_System_WinRT"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
+# Touch ID / Face ID for the launch lock, through LocalAuthentication. The unsafe objc2 calls
+# live in src/gate/apple.rs, the documented platform exception.
+objc2 = { version = "0.6", default-features = false, features = ["std"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError"] }
+objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LAContext", "block2"] }
+block2 = { version = "0.6", default-features = false, features = ["alloc"] }
 
 # Android has no keyring v1 backend: `android-native-keyring-store` keeps an AES key in
 # Android Keystore and only ciphertext in SharedPreferences. `android_jni` supplies the

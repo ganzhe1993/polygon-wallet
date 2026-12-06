@@ -7,6 +7,7 @@ use rune_kit::{Kit, Slider};
 use crate::app::{LayoutField, State};
 use crate::i18n::{self, NATIVE_NAMES};
 use crate::model;
+use crate::remote;
 use crate::t;
 use crate::theme::AppTheme;
 use crate::ui;
@@ -80,7 +81,12 @@ pub fn app_settings(s: &State, t: &AppTheme) -> El {
             .gap(0.0)
             .child(kv_row(t, "as/cloud-account", t!("cloud.account"), &s.cf_account))
             .child(ui::divider(t))
-            .child(kv_row(t, "as/cloud-database", t!("cloud.database"), &s.cf_database))
+            .child(db_row(
+                t,
+                "as/cloud-database",
+                t!("cloud.database"),
+                &s.cf_database,
+            ))
             .child(ui::divider(t))
             .child(ui::nav_row_tx(
                 t,
@@ -95,55 +101,16 @@ pub fn app_settings(s: &State, t: &AppTheme) -> El {
             )),
     );
 
-    // --- security: the one app-wide password
+    // --- security: the one app-wide password. It is never shown again: changing it asks for
+    // the current one, and the screen has no path that reads it back out of the vault.
     items.push(ui::section(t, t!("as.security")));
-    let mut security = ui::card(t).gap(0.0).child(ui::nav_row_tx(
+    items.push(ui::card(t).gap(0.0).child(ui::nav_row_tx(
         t,
         "as/password",
         t!("as.app_password"),
         None,
         |s: &mut State, _tx: &mut rune::Tx| s.open_password_change(),
-    ));
-    let reveal = if s.revealed_password.is_some() {
-        ui::nav_row_tx(
-            t,
-            "as/hide-password",
-            t!("as.hide_password"),
-            None,
-            |s: &mut State, _tx: &mut rune::Tx| s.hide_password(),
-        )
-    } else {
-        ui::nav_row_tx(
-            t,
-            "as/reveal-password",
-            t!("as.reveal_password"),
-            None,
-            |s: &mut State, _tx: &mut rune::Tx| s.reveal_password(),
-        )
-    };
-    security = security.child(ui::divider(t)).child(reveal);
-    items.push(security);
-    if let Some(password) = &s.revealed_password {
-        items.push(
-            ui::card(t)
-                .key("as/password-card")
-                .gap(8.0)
-                .child(
-                    text(t!("as.reveal_note"))
-                        .font(ui::CAPTION_LH)
-                        .color(t.warn)
-                        .w_full()
-                        .wrap(),
-                )
-                .child(
-                    text(password.to_string())
-                        .font(ui::MONO)
-                        .color(t.text)
-                        .w_full()
-                        .wrap_anywhere(),
-                ),
-        );
-    }
+    )));
 
     // --- about
     items.push(ui::section(t, t!("as.about")));
@@ -197,6 +164,47 @@ pub fn app_settings(s: &State, t: &AppTheme) -> El {
     );
 
     ui::screen(s, "app-settings", t, el(), ui::body(items), None)
+}
+
+/// The database row: the fixed name Cloudflare files it under, then the id it answers to.
+/// The name is what the dashboard shows, so it goes first; the id is the part that is unique
+/// per account and is cut in the middle, keeping both ends recognisable.
+fn db_row(t: &AppTheme, key: &str, label: impl Into<String>, id: &str) -> El {
+    row()
+        .key(key)
+        .w_full()
+        .min_h(46.0)
+        .gap(10.0)
+        .center_y()
+        .child(
+            text(label.into())
+                .font(ui::BODY)
+                .color(t.text)
+                .grow(1.0),
+        )
+        .child(
+            row()
+                .shrink()
+                .min_w(0.0)
+                .gap(6.0)
+                .center_y()
+                .child(
+                    text(remote::DATABASE_NAME.to_string())
+                        .font(ui::MONO)
+                        .color(t.text),
+                )
+                .child(
+                    text(if id.is_empty() {
+                        "—".to_string()
+                    } else {
+                        id.to_string()
+                    })
+                    .font(ui::MONO)
+                    .color(t.muted)
+                    .truncate_middle()
+                    .min_w(0.0),
+                ),
+        )
 }
 
 /// One read-only cloud fact: the account and the database id. Neither is secret.

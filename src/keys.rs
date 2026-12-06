@@ -181,19 +181,23 @@ pub fn establish(
     Ok((Arc::new(client), account, database))
 }
 
-/// Changes the app password. Only the master record is re-sealed, so no wallet row is rewritten
-/// and no network request beyond that one row is needed. Backups already made keep the old
-/// password.
+/// Changes the app password. The typed current password must open the master in the cloud;
+/// that, not the vault copy, is what is being replaced. Only the 32-byte master is re-sealed,
+/// so no wallet key is downloaded or rewritten: the master seals every wallet key, and it stays
+/// the same. Backups already made keep the password they were made with.
 pub fn change_password(
     vault: &dyn Vault,
     remote: &dyn Remote,
+    current: &str,
     new: &str,
 ) -> Result<(), KeyError> {
     if new.chars().count() < MIN_PASSWORD {
         return Err(KeyError::Key);
     }
-    let master = master(vault, remote)?;
+    let master = master_with(remote, current)?;
     let record = seal::seal_master(&master, new)?;
+    // The vault may keep the new password only after the cloud has the record that it opens;
+    // a write that lost the revision guard leaves the old master in place.
     remote.put_master(&record)?;
     save_password(vault, new)
 }
@@ -335,7 +339,7 @@ mod tests {
         let app_master = master(&*vault, &*cloud).unwrap();
         let address = create_wallet(&*cloud, &app_master, "Daily").unwrap();
 
-        change_password(&*vault, &*cloud, "a new long password").unwrap();
+        change_password(&*vault, &*cloud, PASSWORD, "a new long password").unwrap();
         assert_eq!(*saved_password(&*vault).unwrap(), "a new long password");
         assert_eq!(
             master_with(&*cloud, PASSWORD).map(|_| ()),
@@ -344,6 +348,32 @@ mod tests {
         let reopened = master(&*vault, &*cloud).unwrap();
         let key = wallet_key(&*cloud, &reopened, &address).unwrap();
         assert_eq!(evm::address_from_key(&key).unwrap(), address);
+    }
+
+    #[test]
+    fn changing_the_password_requires_the_one_that_opens_the_master() {
+        let vault = keystore::memory();
+        let cloud = crate::remote::memory();
+        bind(&*vault, &*cloud, PASSWORD).unwrap();
+        let before = cloud.master().unwrap();
+
+        assert_eq!(
+            change_password(&*vault, &*cloud, "not the password", "a new long password"),
+            Err(KeyError::WrongPassword)
+        );
+        assert_eq!(
+            cloud.master().unwrap(),
+            before,
+            "a rejected current password writes nothing"
+        );
+        assert_eq!(
+            *saved_password(&*vault).unwrap(),
+            PASSWORD,
+            "and the vault keeps the old password"
+        );
+
+        change_password(&*vault, &*cloud, PASSWORD, "a new long password").unwrap();
+        assert_eq!(*saved_password(&*vault).unwrap(), "a new long password");
     }
 
     #[test]

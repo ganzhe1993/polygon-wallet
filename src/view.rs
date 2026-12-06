@@ -6,16 +6,19 @@
 
 use rune::{Cx, El, col, el};
 
-use crate::app::{Screen, State};
+use crate::app::{LockStage, Screen, State};
 use crate::theme::theme;
 use crate::ui;
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = cx.system_dark();
     let t = theme(dark);
-    // The gate owns the window until both secrets exist. It is checked here rather than in
-    // every handler so no screen can be drawn, and no action reached, without them.
-    let screen = if !s.ready {
+    // The launch lock owns the window before anything else: not even the setup gate is drawn
+    // until the system (or the app-password fallback) passes. Checked here rather than in every
+    // handler so no wallet screen can be reached around it.
+    let screen = if s.lock.stage != LockStage::Unlocked {
+        ui::lock::lock(s, &t)
+    } else if !s.ready {
         ui::setup::setup(s, &t)
     } else {
         match s.screen {

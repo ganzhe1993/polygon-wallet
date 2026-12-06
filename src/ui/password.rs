@@ -1,9 +1,10 @@
 //! Change the app-wide password.
 //!
-//! The current password is in the system vault, so it is not asked again: the new one is typed,
-//! and the worker re-seals the one master record in Cloudflare and updates the vault. No wallet
-//! row is rewritten, so every wallet stays readable; backups made earlier keep the old password,
-//! because a backup has to be self-contained on another device.
+//! The current password is typed again and checked against the master record in Cloudflare, so
+//! an unlocked window is not enough to replace it. The worker re-seals that one 32-byte master
+//! and updates the vault; no wallet key is downloaded, re-encrypted or re-uploaded, because the
+//! master seals every wallet key and does not change. Backups made earlier keep the password
+//! they were exported with, because a backup has to be self-contained on another device.
 
 use rune::{El, col, text};
 
@@ -34,6 +35,18 @@ pub fn password(s: &State, t: &AppTheme) -> El {
     items.push(
         ui::card(t)
             .gap(14.0)
+            .child(ui::labelled(
+                &k,
+                t!("password.old"),
+                ui::input(
+                    &k,
+                    "password/current",
+                    &s.password_form.current,
+                    |s: &mut State| &mut s.password_form.current,
+                    t!("password.placeholder"),
+                    true,
+                ),
+            ))
             .child(ui::labelled(
                 &k,
                 t!("password.label"),
@@ -100,6 +113,7 @@ pub fn password(s: &State, t: &AppTheme) -> El {
     }
 
     let valid = !s.password_form.working
+        && !s.password_form.current.text.is_empty()
         && s.password_form.new.text.chars().count() >= MIN_PASSWORD
         && s.password_form.new.text == s.password_form.confirm.text
         && s.vault.is_some();

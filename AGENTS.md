@@ -198,10 +198,13 @@ targets. Desktop is not the default assumption.
   not mobile gestures).
   Snapshots run at `--scale 2` for a reason; never hard-code a pixel ratio.
 - `#![deny(unsafe_code)]` keeps the app free of hand-written unsafe. Business logic stays in
-  pure-Rust crates; a native crate (the platform key store, TLS) lives behind a module and has a
-  written reason in `Cargo.toml`. The Android Keystore JNI bridge is the one documented
-  exception: `src/android_jni.rs` sets `#![allow(unsafe_code)]`, and it is kept off the shared
-  path. Never lift the deny for the rest of the app.
+  pure-Rust crates; a native crate (the platform key store, TLS, Windows Hello,
+  LocalAuthentication) lives behind a module and has a written reason in `Cargo.toml`. The
+  documented exceptions are the Android Keystore JNI bridge (`src/android_jni.rs`),
+  `src/gate/windows.rs` (the one `RoInitialize` call WinRT needs on the worker thread) and
+  `src/gate/apple.rs` (the objc2 LocalAuthentication calls); each sets
+  `#![allow(unsafe_code)]`, carries a SAFETY note, and stays off the shared path. Never lift the
+  deny for the rest of the app.
 - A target with no implementation yet is a gap to wire, not a reason to exclude it. Keep it
   compiling and fall back by capability (see `keystore::platform()`), never by claiming
   unwired behaviour.
@@ -239,6 +242,17 @@ right.
   one signature. There is no Safe, no owner list, no threshold, no pairing, no second signer and
   no downgrade switch. Never add a multisig mode or a "confirm on another device" step to this
   app; a user who needs that uses a dedicated multisig wallet instead.
+- **The launch lock comes before every screen.** A normal launch opens on `LockState::Checking`
+  and `on_ready` calls `State::begin_unlock`; the platform `SystemGate` runs on a worker, and no
+  screen — not even setup — is drawn while `lock.stage != Unlocked`. Windows uses Windows Hello
+  through `UserConsentVerifier`; Apple uses `LAContext` `DeviceOwnerAuthentication` (biometrics or
+  the device passcode); Linux tries `fprintd-verify` and then `pkexec`, which is polkit's
+  administrator/password prompt, not a fingerprint; Android reports `Unsupported` because Rune's
+  host exposes no activity or `BiometricPrompt` hook, and the lock falls back to the typed app
+  password. A `NeedsSetup` status blocks until the user turns the method on; only `Unsupported`
+  offers the password path. The gate is a presence check, not a key binding, and it stops a person
+  at an unlocked desktop, not code running as the user. The app-password fallback verifies against
+  the vault copy; it never calls the cloud.
 - **One wallet password, one sealed row per wallet.** The password derives an Argon2id key that
   seals a random master; the master seals every wallet's key and its profile. The two secrets —
   password and API token — reach `keystore::Vault` (the system vault, or Android Keystore
@@ -254,8 +268,13 @@ right.
   the raw key exists only inside a `Zeroizing` buffer for one signature, QR or backup.
   `BackupForm.secret` is a `Zeroizing<String>` cleared by every route out of the screen.
   Forgetting the password is permanent: there is no reset, which is why setup requires an explicit
-  "I saved it" acknowledgement before it will continue. Changing it re-seals the one master
-  record; backups already made keep the old password.
+  "I saved it" acknowledgement before it will continue. The setup warning names the consequence:
+  the password is the only way to decrypt the private keys, losing it makes them unusable, and an
+  unbacked-up key means the funds are gone. The app never shows the saved password
+  back to the screen. Changing it requires the current one (checked against the cloud master, not
+  the vault) and re-seals that one record: no wallet key is downloaded, re-encrypted or
+  re-uploaded, because every wallet key is sealed by the master and the master does not change.
+  Backups already made keep the old password.
 - **The QR is the raw key; the backup is a standard keystore.** Once the vault has opened the row,
   the QR contains `0x` + 64 hex and any EVM wallet can import it, so the screen must warn that
   anyone who sees it controls the wallet. The file path writes a standard Ethereum keystore v3 JSON
@@ -552,6 +571,27 @@ Checked against `5df9b6d` (2026-12-05); re-verify with **Finding Rune answers** 
   `POST /accounts/{account}/d1/database/{db}/query` with `{"sql": "...", "params": [...]}`;
   `params` are JSON scalars, so a sealed record travels as hex. `meta.changes` is how a guarded
   upsert reports that it lost. (`src/remote.rs`)
+- **`UserConsentVerifier` is a WinRT class and both calls block.** A worker thread must call
+  `RoInitialize(RO_INIT_MULTITHREADED)` first; `CheckAvailabilityAsync` and
+  `RequestVerificationAsync` are joined off the UI thread. `Available` means a Hello method
+  (including PIN) is enrolled; `NotConfiguredForUser` is the forced-setup case.
+  (`src/gate/windows.rs`)
+- **`pkexec` is not biometric.** It authenticates through polkit, which on a default desktop asks
+  for the administrator password; `fprintd-verify` is the fingerprint path and is tried first.
+  (`src/gate/linux.rs`)
+- **Rune's Android host exposes no activity or `BiometricPrompt` hook.** The gate reports
+  `Unsupported` and the lock falls back to the typed app password until the host grows one.
+  (`src/gate/unsupported.rs`, `crates/rune/src/platform/android/host.rs`)
+- **`LAContext.evaluatePolicy` answers on a private queue.** Keep the context alive, send the
+  reply through a channel, and block the worker with a timeout. `DeviceOwnerAuthentication`
+  includes the device passcode, so a disabled-biometrics device still has a system gate.
+  (`src/gate/apple.rs`)
+- **A build script must read `CARGO_MANIFEST_DIR` at run time.** `env!` bakes the compile-time
+  path into the cached build-script binary; after a worktree is deleted, every later build in the
+  shared target dir fails on the missing locale path. (`build.rs`)
+- **A guarded master write must check `meta.changes`.** Re-sealing the master is one row; if
+  its revision guard loses to another device the row keeps the old master, and saving the new
+  password in the vault anyway would lock the user out of every wallet. (`src/remote.rs`)
 - **`GET /accounts` lists only the accounts a token's policies cover, and a token scoped to D1
   alone may get an empty list.** That is why the account id is discovered when possible and asked
   for once otherwise. (`src/remote.rs`)
