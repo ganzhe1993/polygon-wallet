@@ -340,15 +340,15 @@ fn balance_card(
                 .gap(8.0)
                 .center_y()
                 .child(
-                    // Two lines keep all 42 characters readable: one line at this size is a
-                    // few pixels too wide and would hide the middle behind an ellipsis.
-                    text(model::address_lines(address))
+                    // The short form always fits beside the copy control at this size; the
+                    // receive page is where the address is shown in full.
+                    text(model::short_address(address))
                         .key("home/address")
                         .font(ui::MONO)
                         .color(ink_soft)
                         .grow(1.0)
                         .min_w(0.0)
-                        .wrap_anywhere(),
+                        .truncate(),
                 )
                 .child(
                     row()
