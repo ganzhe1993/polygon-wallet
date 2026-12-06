@@ -134,6 +134,9 @@ const SCENES: &[(&str, fn(&mut State))] = &[
     ("create-name", scene_create_name),
     ("create-name-working", scene_create_name_working),
     ("home", scene_home),
+    ("home-backup-prompt", scene_home_backup_prompt),
+    ("home-backup-prompt-ru", scene_home_backup_prompt_ru),
+    ("home-backup-prompt-hi", scene_home_backup_prompt_hi),
     ("home-activity", scene_home_activity),
     ("history", scene_history),
     ("history-empty", scene_history_empty),
@@ -306,6 +309,27 @@ fn scene_home(s: &mut State) {
     scene_wallets(s);
     s.selected = Some(0);
     s.screen = Screen::Home;
+}
+
+/// A wallet this session created, whose key has no backup yet: the prompt sits under the
+/// balance card.
+fn scene_home_backup_prompt(s: &mut State) {
+    scene_home(s);
+    s.backup_prompt = Some(s.wallets[0].address.clone());
+}
+
+fn scene_home_backup_prompt_ru(s: &mut State) {
+    let locale = i18n::index_of("ru").unwrap();
+    i18n::set_locale(locale);
+    s.locale = locale;
+    scene_home_backup_prompt(s);
+}
+
+fn scene_home_backup_prompt_hi(s: &mut State) {
+    let locale = i18n::index_of("hi").unwrap();
+    i18n::set_locale(locale);
+    s.locale = locale;
+    scene_home_backup_prompt(s);
 }
 
 fn scene_history_empty(s: &mut State) {
@@ -1144,6 +1168,59 @@ mod tests {
         // Creating lands on the new wallet's detail page: no key explainer, no success page.
         assert_eq!(rt.state.screen, Screen::Home);
         assert_eq!(rt.state.wallets[0].name, "Ops");
+    }
+
+    #[test]
+    fn a_new_wallet_asks_for_a_backup_and_can_be_left_for_later() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        bind_password(&mut state);
+        let mut rt = rt(state);
+        rt.state.start_create();
+        rt.state.create.name = TextEdit::new("Ops");
+        settle(&mut rt);
+        tap(&mut rt, "create/submit");
+        wait_create(&mut rt);
+        assert_eq!(rt.state.screen, Screen::Home);
+        assert_eq!(
+            rt.state.backup_prompt.as_deref(),
+            Some(rt.state.wallets[0].address.as_str()),
+            "the wallet that was just created owns the prompt"
+        );
+        let (rect, opacity) = rt
+            .presented("home/backup-prompt")
+            .expect("the detail page asks for a backup");
+        assert!(opacity > 0.0, "the prompt is drawn: {rect:?}");
+
+        tap(&mut rt, "home/backup-prompt-later");
+        assert!(rt.state.backup_prompt.is_none(), "Later clears the flag");
+        // Removing a subtree fades it out, so the frame right after the press still draws it.
+        advance(&mut rt, 0.5);
+        let leaving = rt.presented("home/backup-prompt");
+        assert!(leaving.is_none(), "the prompt is gone: {leaving:?}");
+        assert!(
+            rt.presented("home/backup").is_some(),
+            "the Backup section is still the way to the key"
+        );
+    }
+
+    #[test]
+    fn backing_up_from_the_prompt_clears_it() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_home_backup_prompt(&mut rt.state);
+        settle(&mut rt);
+
+        tap(&mut rt, "home/backup-prompt-open");
+        assert_eq!(rt.state.screen, Screen::Backup);
+        assert!(rt.state.backup_prompt.is_none(), "the prompt was acted on");
+
+        tap(&mut rt, "header/back");
+        assert_eq!(rt.state.screen, Screen::Home);
+        assert!(
+            rt.presented("home/backup-prompt").is_none(),
+            "leaving the backup flow does not resurrect it"
+        );
     }
 
     #[test]

@@ -576,6 +576,10 @@ pub struct State {
     pub camera_allowed: bool,
     pub wallet_detail: WalletDetail,
     pub backup: BackupForm,
+    /// The address of a wallet created in this session. Its sealed cloud row is the only copy of
+    /// the key until the user exports one, so the detail page keeps the backup prompt up while
+    /// this is the open wallet; backing up or dismissing it clears the field.
+    pub backup_prompt: Option<String>,
     pub password_form: PasswordForm,
     pub setup: SetupForm,
     /// The launch lock. Checking until the system gate answers.
@@ -721,6 +725,7 @@ impl State {
             camera_allowed: false,
             wallet_detail: WalletDetail::default(),
             backup: BackupForm::default(),
+            backup_prompt: None,
             password_form: PasswordForm::default(),
             setup: SetupForm::default(),
             lock: LockState::default(),
@@ -922,12 +927,19 @@ impl State {
     // --------------------------------------------------------------- backup flow
 
     /// Opens the backup flow from the wallet detail page. A stale key or path from a previous
-    /// visit is dropped before the warning is drawn.
+    /// visit is dropped before the warning is drawn, and the new-wallet prompt has done its job.
     pub fn open_backup(&mut self) {
         self.clear_backup_fields();
         self.backup = BackupForm::default();
         self.backup_task = None;
+        self.backup_prompt = None;
         self.screen = Screen::Backup;
+    }
+
+    /// Quietens the prompt a create left on the detail page. It is a one-time nudge, not a gate:
+    /// the Backup section below it stays the way back to the key.
+    pub fn dismiss_backup_prompt(&mut self) {
+        self.backup_prompt = None;
     }
 
     /// The warning is the only thing between the user and the key; it cannot be skipped by
@@ -1967,6 +1979,9 @@ impl State {
                 // first in the list instead of pulling them into the detail page.
                 self.wallets.insert(0, wallet);
                 let still_creating = self.screen == Screen::Create;
+                // The sealed cloud row is the key's only copy until the user exports one, so the
+                // detail page opens with the backup prompt.
+                self.backup_prompt = self.wallets[0].address.clone().into();
                 self.reset_create();
                 if still_creating {
                     self.open_wallet(0);

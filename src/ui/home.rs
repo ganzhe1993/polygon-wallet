@@ -100,6 +100,14 @@ pub fn home(s: &State, t: &AppTheme) -> El {
         wallet.balance(Asset::Usdt),
         wallet.balance(Asset::Usdc),
     ));
+    // A wallet this session created has one copy of its key: the sealed cloud row. Say so where
+    // the user lands, not on a page they have to find, and let them act on it here.
+    if s.backup_prompt
+        .as_deref()
+        .is_some_and(|address| address.eq_ignore_ascii_case(&wallet.address))
+    {
+        items.push(backup_prompt_card(t));
+    }
     if s.sync_failed {
         items.push(ui::notice(
             t,
@@ -356,6 +364,47 @@ fn asset_row(asset: Asset, raw: u128, ink: rune::Color, ink_soft: rune::Color) -
                 )
                 .child(text(asset.symbol()).font(ui::MICRO).color(ink_soft)),
         )
+}
+
+/// The post-create nudge: the cloud row is the private key's only copy until the user exports
+/// one, so the two ways onward are right here — back it up, or leave it for later and use the
+/// Backup section below.
+fn backup_prompt_card(t: &AppTheme) -> El {
+    col()
+        .key("home/backup-prompt")
+        .w_full()
+        .gap(10.0)
+        .padding(14.0)
+        .radius(metrics::CARD_RADIUS)
+        .fill(t.warn_soft)
+        .child(
+            row()
+                .w_full()
+                .gap(9.0)
+                .items_start()
+                .child(icons::alert(15.0, t.warn))
+                .child(
+                    text(t!("home.backup_prompt"))
+                        .font(ui::CAPTION_LH)
+                        .color(t.text)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .wrap(),
+                ),
+        )
+        .child(ui::primary(
+            t,
+            t!("home.backup_prompt_action"),
+            "home/backup-prompt-open",
+            true,
+            |s: &mut State| s.open_backup(),
+        ))
+        .child(ui::secondary(
+            t,
+            t!("common.later"),
+            "home/backup-prompt-later",
+            |s: &mut State| s.dismiss_backup_prompt(),
+        ))
 }
 
 fn action_row(_s: &State, t: &AppTheme) -> El {

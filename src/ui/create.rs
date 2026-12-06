@@ -15,13 +15,6 @@ pub fn create(s: &State, t: &AppTheme) -> El {
 
     let mut items: Vec<El> = Vec::new();
     items.push(
-        text(t!("create.name_body"))
-            .font(ui::BODY_LH)
-            .color(t.muted)
-            .w_full()
-            .wrap(),
-    );
-    items.push(
         col()
             .w_full()
             .gap(6.0)
