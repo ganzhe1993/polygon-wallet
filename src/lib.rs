@@ -137,6 +137,9 @@ const SCENES: &[(&str, fn(&mut State))] = &[
     ("backup-hi", scene_backup_hi),
     ("settings-app", scene_settings_app),
     ("password-change", scene_password_change),
+    ("guide", scene_guide),
+    ("guide-ru", scene_guide_ru),
+    ("guide-hi", scene_guide_hi),
     ("setup-ru", scene_setup_ru),
     ("setup-hi", scene_setup_hi),
     ("zh-cn", scene_locale_zh_cn),
@@ -396,6 +399,25 @@ fn scene_settings_app(s: &mut State) {
     s.cf_account = "023e105f4ecef8ad9ca31a8372d0c353".into();
     s.cf_database = "8d2f7e2a-0000-4000-8000-000000000000".into();
     s.open_app_settings();
+}
+
+fn scene_guide(s: &mut State) {
+    scene_settings_app(s);
+    s.open_guide();
+}
+
+fn scene_guide_ru(s: &mut State) {
+    let locale = i18n::index_of("ru").unwrap();
+    i18n::set_locale(locale);
+    s.locale = locale;
+    scene_guide(s);
+}
+
+fn scene_guide_hi(s: &mut State) {
+    let locale = i18n::index_of("hi").unwrap();
+    i18n::set_locale(locale);
+    s.locale = locale;
+    scene_guide(s);
 }
 
 fn scene_password_change(s: &mut State) {
@@ -1935,8 +1957,43 @@ mod tests {
         assert!(rt.find("as/bucket").is_none(), "no bucket field");
         assert!(rt.find("as/cloud").is_some(), "the cloud block is here");
         assert!(rt.find("as/about").is_some());
+        assert!(rt.find("as/guide").is_some(), "About opens the wallet guide");
         assert!(rt.find("as/lang/0").is_some());
         assert!(rt.find("ui/bottom-h/slider").is_some());
+    }
+
+    #[test]
+    fn the_about_card_opens_the_wallet_guide() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        tap(&mut rt, "menu/settings");
+        settle(&mut rt);
+        // Let the screen transition finish before input, so the wheel reaches the new body.
+        advance(&mut rt, 0.5);
+        // The About card is the last block; wheel it into the viewport before tapping.
+        for _ in 0..20 {
+            rt.wheel(195.0, 420.0, -400.0);
+            rt.frame(1.0 / 60.0);
+        }
+        rt.settle_all();
+        let (rect, _) = rt
+            .presented("as/guide")
+            .expect("the guide action is drawn");
+        assert!(
+            rect[1] + rect[3] <= model::PHONE_H,
+            "the About action is on screen: {rect:?}"
+        );
+
+        tap(&mut rt, "as/guide");
+        assert_eq!(rt.state.screen, Screen::Guide);
+        assert!(rt.presented("guide/rules").is_some(), "the guide is drawn");
+        assert!(
+            rt.state.menu() == crate::app::Menu::Settings,
+            "the guide belongs to the Settings tab"
+        );
+
+        tap(&mut rt, "header/back");
+        assert_eq!(rt.state.screen, Screen::AppSettings);
     }
 
     #[cfg(target_os = "linux")]

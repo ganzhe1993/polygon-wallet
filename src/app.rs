@@ -41,6 +41,8 @@ pub enum Screen {
     AppSettings,
     /// Set or change the app-wide password.
     Password,
+    /// How to use the wallet and the cautions that keep the key safe; opened from Settings.
+    Guide,
 }
 
 /// 底部大菜单的两个一级入口。所有屏幕都归到其中一个之下。
@@ -675,7 +677,7 @@ impl State {
     /// 当前屏幕属于哪个底部菜单。
     pub fn menu(&self) -> Menu {
         match self.screen {
-            Screen::AppSettings => Menu::Settings,
+            Screen::AppSettings | Screen::Guide => Menu::Settings,
             _ => Menu::Wallet,
         }
     }
@@ -792,6 +794,7 @@ impl State {
                 self.reset_password_form();
                 self.screen = Screen::AppSettings;
             }
+            Screen::Guide => self.screen = Screen::AppSettings,
         }
     }
 
@@ -1398,6 +1401,11 @@ impl State {
         self.forget_backup();
         self.language_open = false;
         self.screen = Screen::AppSettings;
+    }
+
+    /// The wallet guide lives under About; it is read-only and has no keys or network work.
+    pub fn open_guide(&mut self) {
+        self.screen = Screen::Guide;
     }
 
     // ----------------------------------------------------------- layout settings
@@ -2463,7 +2471,7 @@ mod tests {
                 Err(TryRecvError::Disconnected) => break,
             }
         }
-        assert!(state.create.created.is_some(), "the worker landed the wallet");
+        assert_eq!(state.screen, Screen::Home, "the new wallet opens on its detail page");
 
         let wallet = &state.wallets[0];
         assert_eq!(wallet.name, "Ops");

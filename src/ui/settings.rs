@@ -185,7 +185,15 @@ pub fn app_settings(s: &State, t: &AppTheme) -> El {
                             .color(t.text)
                             .truncate(),
                     ),
-            ),
+            )
+            .child(ui::divider(t))
+            .child(ui::nav_row_tx(
+                t,
+                "as/guide",
+                t!("as.guide"),
+                None,
+                |s: &mut State, _tx: &mut rune::Tx| s.open_guide(),
+            )),
     );
 
     ui::screen(s, "app-settings", t, el(), ui::body(items), None)
