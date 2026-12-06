@@ -108,6 +108,7 @@ pub fn start() {
 const SCENES: &[(&str, fn(&mut State))] = &[
     ("list", scene_list),
     ("list-empty", scene_list_empty),
+    ("list-loading", scene_list_loading),
     ("lock-checking", scene_lock_checking),
     ("lock-setup", scene_lock_setup),
     ("lock-denied", scene_lock_denied),
@@ -183,6 +184,11 @@ fn scene_list_empty(s: &mut State) {
     s.lock.stage = LockStage::Unlocked;
     s.ready = true;
     s.wallets.clear();
+}
+
+fn scene_list_loading(s: &mut State) {
+    scene_list_empty(s);
+    s.loading = true;
 }
 
 fn scene_lock_checking(s: &mut State) {
@@ -795,6 +801,46 @@ mod tests {
         assert!(
             (new[0] + new[2] - (actions[0] + actions[2])).abs() < 1.0,
             "the empty list still right-aligns the action: {new:?} vs {actions:?}"
+        );
+    }
+
+    #[test]
+    fn the_empty_list_waits_for_the_cloud_read_to_answer() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_list_empty(&mut rt.state);
+        rt.state.loading = true;
+        settle(&mut rt);
+        assert!(
+            rt.presented("list/loading").is_some(),
+            "the read in flight is the status line"
+        );
+        assert!(
+            rt.presented("list/empty").is_none(),
+            "no conclusion is drawn while the read is in flight"
+        );
+
+        rt.state.loading = false;
+        rt.state.cloud_error = Some("cloud.err_network");
+        settle(&mut rt);
+        assert!(
+            rt.presented("list/cloud").is_some(),
+            "a failed read is what the screen shows"
+        );
+        assert!(
+            rt.presented("list/empty").is_none(),
+            "a failed read is not an empty list"
+        );
+
+        rt.state.cloud_error = None;
+        settle(&mut rt);
+        assert!(
+            rt.presented("list/empty").is_some(),
+            "an answered empty read is the empty state"
+        );
+        assert!(
+            rt.presented("list/loading").is_none(),
+            "the status line goes away once the answer is in"
         );
     }
 

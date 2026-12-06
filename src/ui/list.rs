@@ -71,22 +71,29 @@ pub fn list(s: &State, t: &AppTheme) -> El {
     } else if s.loading && s.wallets.is_empty() {
         items.push(
             text(t!("list.loading"))
+                .key("list/loading")
                 .font(ui::CAPTION_LH)
                 .color(t.muted)
                 .w_full()
                 .wrap(),
         );
     }
+    // "No wallets yet" is a conclusion, not a placeholder: it waits until the read has actually
+    // answered with an empty list. While the read is in flight (or failed) the line or the error
+    // card above is the whole answer.
     if s.wallets.is_empty() {
-        items.push(
-            ui::empty(
-                t,
-                icons::wallet(26.0, t.brand),
-                t!("list.empty_title"),
-                t!("list.empty_body"),
-            )
-            .pt(24.0),
-        );
+        if s.cloud_error.is_none() && !s.loading {
+            items.push(
+                ui::empty(
+                    t,
+                    icons::wallet(26.0, t.brand),
+                    t!("list.empty_title"),
+                    t!("list.empty_body"),
+                )
+                .key("list/empty")
+                .pt(24.0),
+            );
+        }
     } else {
         for (index, wallet) in s.wallets.iter().enumerate() {
             items.push(wallet_card(t, index, wallet));
