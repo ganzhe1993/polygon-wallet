@@ -1147,6 +1147,26 @@ mod tests {
     }
 
     #[test]
+    fn the_max_button_is_a_trailing_accessory_of_the_amount_field() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_send(&mut rt.state);
+        rt.state.wallet_mut().unwrap().balances[Asset::Usdc.index()] = 100_000_000;
+        rt.state.send.asset = Asset::Usdc;
+        settle(&mut rt);
+
+        let ([fx, fy, fw, fh], _) = rt.presented("send/amount").expect("金额输入框");
+        let ([mx, my, mw, mh], _) = rt.presented("send/max").expect("最大按钮");
+        // The max pill lives inside the amount box's right end, on the same row as the value.
+        assert!(mx > fx + fw / 2.0, "最大按钮在金额输入框的右半边");
+        assert!(mx + mw <= fx + fw, "最大按钮没有伸出输入框");
+        assert!(my >= fy && my + mh <= fy + fh, "最大按钮与输入框同高");
+
+        tap(&mut rt, "send/max");
+        assert_eq!(rt.state.send.amount.text, "100");
+    }
+
+    #[test]
     fn the_send_screen_opens_the_scanner_and_a_scanned_address_fills_the_recipient() {
         let _locale = i18n::test_guard();
         let mut rt = rt(State::with_fixtures());

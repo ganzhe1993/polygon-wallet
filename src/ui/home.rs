@@ -858,48 +858,16 @@ pub fn send(s: &State, t: &AppTheme) -> El {
                     .child(ui::labelled(
                         &k,
                         t!("send.amount"),
-                        ui::input(
+                        ui::input_trailing(
                             &k,
                             "send/amount",
                             &s.send.amount,
                             |s: &mut State| &mut s.send.amount,
                             model::amount_hint(),
                             false,
+                            Some(max_button(t)),
                         ),
                     )),
-            );
-            items.push(
-                row()
-                    .w_full()
-                    .gap(8.0)
-                    .child(
-                        row()
-                            .key("send/max")
-                            .role("button")
-                            .label(t!("send.max"))
-                            .focusable(true)
-                            .h(32.0)
-                            .px(12.0)
-                            .radius(10.0)
-                            .center()
-                            .fill(t.brand_soft)
-                            .hover(t.brand.alpha(0.24))
-                            .motion(rune::tok::motion::SNAPPY)
-                            .on_press(|s: &mut State| {
-                                let mut raw = s.balance(s.send.asset);
-                                if s.send.asset.is_native() {
-                                    // Leave enough POL for the network fee.
-                                    raw = raw.saturating_sub(s.fee());
-                                }
-                                s.send.amount = rune::TextEdit::new(model::format_amount(
-                                    raw,
-                                    s.send.asset.decimals(),
-                                    s.send.asset.decimals() as usize,
-                                ));
-                            })
-                            .child(text(t!("send.max")).font(ui::MICRO).color(t.brand)),
-                    )
-                    .child(el().grow(1.0)),
             );
             if let Some(problem) = s.send_hint() {
                 items.push(
@@ -1137,6 +1105,36 @@ pub fn send(s: &State, t: &AppTheme) -> El {
         items.push(footer.pt(6.0));
     }
     ui::swipe_back(ui::screen(s, "send", t, top, ui::body(items), None))
+}
+
+/// Fills the amount field with the whole balance, less the fee on the native asset. It sits in
+/// the field's trailing slot so "max" reads as part of the amount, not a separate step below it.
+fn max_button(t: &AppTheme) -> El {
+    row()
+        .key("send/max")
+        .role("button")
+        .label(t!("send.max"))
+        .focusable(true)
+        .h(30.0)
+        .px(10.0)
+        .radius(9.0)
+        .center()
+        .fill(t.brand_soft)
+        .hover(t.brand.alpha(0.24))
+        .motion(rune::tok::motion::SNAPPY)
+        .on_press(|s: &mut State| {
+            let mut raw = s.balance(s.send.asset);
+            if s.send.asset.is_native() {
+                // Leave enough POL for the network fee.
+                raw = raw.saturating_sub(s.fee());
+            }
+            s.send.amount = rune::TextEdit::new(model::format_amount(
+                raw,
+                s.send.asset.decimals(),
+                s.send.asset.decimals() as usize,
+            ));
+        })
+        .child(text(t!("send.max")).font(ui::MICRO).color(t.brand))
 }
 
 /// The scanner control inside the recipient field: an icon only, named for readers and tests.
