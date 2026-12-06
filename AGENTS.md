@@ -59,6 +59,13 @@ Windows 上用 `脚本工具\启动钱包界面.cmd`（PowerShell 版 dev.sh，�
 默认只构建并开一次窗口，`-Watch` 才盯保存；其余参数（`-Scene`、`--snap`、`--tree`、`-Release`、
 `-Check`、`-List`）照传，未知参数原样交给程序。
 
+**测试前先关掉已经开着的程序，不要再开一份。** 一个还开着的窗口会锁住
+`target/debug/polygon-wallet.exe`，让 `cargo run -- --snap` 直接失败。这时不要把旧 exe 改名、
+不要另指 `CARGO_TARGET_DIR`、更不要再开一个窗口：先按进程表把那份实例关掉
+（`Stop-Process -Id <pid>` / `taskkill /PID <pid>`），再用同一个二进制跑一次。`./dev.sh` /
+`启动钱包界面.cmd -Watch` 的守望进程本身留着（它负责重建），关的只是它跑起来的那份窗口和多余
+实例；关之前看一眼 `git status`，别把别人正在进行的工作连同窗口一起关掉。
+
 Keep iterated code in `src/view.rs` and `src/ui/`: `rune dev` hot-patches function bodies
 (and value-only `const`s) while preserving state and scroll. A signature, struct/type, `static`,
 import, trait impl, layout/discriminant `const` or dependency edit forces a rebuild and relaunch;
@@ -804,7 +811,7 @@ stat -c '%y %n' src/*.rs src/ui/*.rs 2>/dev/null | sort -r | head
   `write` 覆盖；改完立即编译/测试，出现对方留下的错误就停下确认。
 - 真冲突 → 停止编辑冲突处，把证据（pid、命令、`git status`、双方 diff）给用户，问等待、让出
   还是合并。不要 `git checkout --`、`git reset --hard`、`git stash` 掉别人的改动，不要杀别人的
-  `dev.sh`。
+  `dev.sh` 守望进程本身（它跑起来的那个窗口按 **测试前先关掉已经开着的程序** 可以直接关）。
 - 只是 `./dev.sh` 在重建 → 等进程表里这一轮 `cargo` / `polygon-wallet` 结束再验证截图，
   不要同时开第二个窗口或再跑一次 `./dev.sh`。
 - 确认没有并发，或只是非冲突并发 → 继续编辑，完成并按 Git 一节提交，只暂存自己改的文件/hunk。
