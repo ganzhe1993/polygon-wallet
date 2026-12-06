@@ -42,6 +42,8 @@ why it is written that way so readers do not accidentally change it through not 
 cargo check --all-targets && cargo test       # must pass before any handoff
 python3 scripts/check-keys.py                 # every t!/tn! key exists in all 9 catalogs
 scripts/reset-app-state.sh                    # stop the app + clear its state dirs (clean manual run)
+scripts/reset-vault.sh                        # delete the vault's app password + CF token (Linux/macOS)
+scripts/reset-vault.cmd                       # same on Windows; add -DryRun to preview
 rune dev                                      # hot-patch src/view.rs + src/ui/**
 cargo run -- --list-scenes
 cargo run -- --snap /tmp/home.png --scene home --settle --scale 2
