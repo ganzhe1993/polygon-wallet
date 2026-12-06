@@ -95,9 +95,7 @@ pub fn home(s: &State, t: &AppTheme) -> El {
     }
 
     items.push(balance_card(
-        s,
         t,
-        &wallet.address,
         wallet.balance(Asset::Pol),
         wallet.balance(Asset::Usdt),
         wallet.balance(Asset::Usdc),
@@ -295,160 +293,72 @@ pub fn receive(s: &State, t: &AppTheme) -> El {
     ui::swipe_back(ui::screen(s, "receive", t, top, ui::body(items), None))
 }
 
-fn balance_card(
-    s: &State,
-    t: &AppTheme,
-    address: &str,
-    pol: u128,
-    usdt: u128,
-    usdc: u128,
-) -> El {
+fn balance_card(t: &AppTheme, pol: u128, usdt: u128, usdc: u128) -> El {
     let gradient = crate::theme::brand_gradient(t.dark);
     let ink = rune::Color::WHITE;
-    let ink_soft = rune::Color::WHITE.alpha(0.72);
-    // The wallet's own address heads the card, because every row and every receive screen is
-    // this one EOA; the copy button duplicates the raw address without opening Receive.
-    let full = address.to_string();
+    let ink_soft = rune::Color::WHITE.alpha(0.68);
+    let line = rune::Color::WHITE.alpha(0.14);
+    // The card is the wallet's whole balance: three asset rows, nothing else. The address and
+    // its copy control live on Receive, and opening a wallet already refreshes these numbers.
     col()
         .key("home/balance")
         .w_full()
-        .gap(14.0)
         .padding(18.0)
         .radius(22.0)
         .fill(gradient[0])
         .border(1.0, rune::Color::WHITE.alpha(0.12))
         .shadow(14.0, 30.0, t.shadow)
-        .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .center_y()
-                .child(
-                    // The short form always fits beside the copy control at this size; the
-                    // receive page is where the address is shown in full.
-                    text(model::short_address(address))
-                        .key("home/address")
-                        .font(ui::MONO)
-                        .color(ink_soft)
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .truncate(),
-                )
-                .child(
-                    row()
-                        .key("home/copy")
-                        .role("button")
-                        .label(t!("common.copy"))
-                        .help(t!("common.copy"))
-                        .focusable(true)
-                        .size(28.0, 28.0)
-                        .radius(14.0)
-                        .center()
-                        .hover(rune::Color::WHITE.alpha(0.24))
-                        .press(rune::Color::WHITE.alpha(0.3))
-                        .motion(rune::tok::motion::SNAPPY)
-                        .on_press_tx(move |s: &mut State, tx: &mut rune::Tx| {
-                            tx.copy(full.clone());
-                            s.show_toast("toast.copied", tx.clock());
-                        })
-                        .child(icons::copy(15.0, ink)),
-                ),
-        )
-        .child(el().h(1.0).w_full().fill(rune::Color::WHITE.alpha(0.16)))
-        .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .center_y()
-                .child(
-                    text(t!("home.balance"))
-                        .font(ui::MICRO)
-                        .color(ink_soft)
-                        .text_case(rune::TextCase::Uppercase)
-                        .grow(1.0),
-                )
-                .child(ui::badge(
-                    s.network.label(),
-                    ink,
-                    rune::Color::WHITE.alpha(0.16),
-                ))
-                // The asset list is gone, so the manual refresh lives on the balance card it
-                // updates. Opening a wallet already refreshes; this is the explicit repeat.
-                .child(
-                    row()
-                        .key("home/refresh")
-                        .role("button")
-                        .label(t!("common.refresh"))
-                        .help(t!("common.refresh"))
-                        .focusable(true)
-                        .size(28.0, 28.0)
-                        .radius(14.0)
-                        .center()
-                        .hover(rune::Color::WHITE.alpha(0.24))
-                        .press(rune::Color::WHITE.alpha(0.3))
-                        .motion(rune::tok::motion::SNAPPY)
-                        .on_press(|s: &mut State| s.start_refresh())
-                        .child(icons::refresh(15.0, ink_soft)),
-                ),
-        )
-        .child(
-            row()
-                .gap(8.0)
-                .items_end()
-                .child(
-                    text(model::format_amount(
-                        pol,
-                        Asset::Pol.decimals(),
-                        Asset::Pol.display_frac(),
-                    ))
-                        .key("home/pol")
-                        .font(ui::DISPLAY)
-                        .color(ink),
-                )
-                .child(
-                    text("POL")
-                        .font(TextStyle::new(15.0, 600.0))
-                        .color(ink_soft)
-                        .pb(6.0),
-                ),
-        )
-        .child(el().h(1.0).w_full().fill(rune::Color::WHITE.alpha(0.16)))
-        .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .child(token_chip(t, Asset::Usdt, usdt, ink, ink_soft))
-                .child(token_chip(t, Asset::Usdc, usdc, ink, ink_soft)),
-        )
+        .child(asset_row(Asset::Pol, pol, ink, ink_soft))
+        .child(el().h(1.0).w_full().fill(line))
+        .child(asset_row(Asset::Usdt, usdt, ink, ink_soft))
+        .child(el().h(1.0).w_full().fill(line))
+        .child(asset_row(Asset::Usdc, usdc, ink, ink_soft))
 }
 
-fn token_chip(
-    t: &AppTheme,
-    asset: Asset,
-    raw: u128,
-    ink: rune::Color,
-    ink_soft: rune::Color,
-) -> El {
-    let _ = t;
+/// One asset's line on the balance card: its badge and ticker on the left, the amount and unit
+/// aligned to the right edge so the three rows read as one column.
+fn asset_row(asset: Asset, raw: u128, ink: rune::Color, ink_soft: rune::Color) -> El {
     row()
-        .grow(1.0)
-        .gap(6.0)
+        .w_full()
+        .gap(12.0)
         .center_y()
+        .py(9.0)
         .child(
-            text(model::format_amount(
-                raw,
-                asset.decimals(),
-                asset.display_frac(),
-            ))
-                .key(match asset {
-                    Asset::Usdt => "home/usdt",
-                    Asset::Usdc => "home/usdc",
-                    Asset::Pol => "home/pol",
-                })
-                .font(TextStyle::new(14.0, 600.0))
-                .color(ink),
+            el().size(38.0, 38.0)
+                .radius(12.0)
+                .center()
+                .fill(ink.alpha(0.14))
+                .child(
+                    text(asset.glyph()).font(ui::HEADING).color(ink),
+                ),
         )
-        .child(text(asset.symbol()).font(ui::MICRO).color(ink_soft))
+        .child(
+            text(asset.symbol())
+                .font(ui::HEADING)
+                .color(ink)
+                .grow(1.0)
+                .min_w(0.0),
+        )
+        .child(
+            row()
+                .gap(5.0)
+                .center_y()
+                .child(
+                    text(model::format_amount(
+                        raw,
+                        asset.decimals(),
+                        asset.display_frac(),
+                    ))
+                    .key(match asset {
+                        Asset::Pol => "home/pol",
+                        Asset::Usdt => "home/usdt",
+                        Asset::Usdc => "home/usdc",
+                    })
+                    .font(ui::AMOUNT)
+                    .color(ink),
+                )
+                .child(text(asset.symbol()).font(ui::MICRO).color(ink_soft)),
+        )
 }
 
 fn action_row(_s: &State, t: &AppTheme) -> El {

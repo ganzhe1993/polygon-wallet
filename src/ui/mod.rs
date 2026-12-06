@@ -28,9 +28,9 @@ pub mod setup;
 
 // ------------------------------------------------------------------- type
 
-pub const DISPLAY: TextStyle = TextStyle::new(33.0, 600.0);
 pub const TITLE: TextStyle = TextStyle::new(21.0, 600.0);
 pub const HEADING: TextStyle = TextStyle::new(16.0, 600.0);
+pub const AMOUNT: TextStyle = TextStyle::new(18.0, 600.0);
 pub const BODY: TextStyle = TextStyle::new(14.0, 450.0);
 pub const LABEL: TextStyle = TextStyle::new(13.0, 550.0);
 pub const CAPTION: TextStyle = TextStyle::new(12.0, 450.0);
@@ -596,16 +596,6 @@ where
 }
 
 // ------------------------------------------------------------------ pieces
-
-pub fn badge(label: impl Into<String>, fg: Color, bg: Color) -> El {
-    row()
-        .h(22.0)
-        .px(8.0)
-        .radius(11.0)
-        .center()
-        .fill(bg)
-        .child(text(label.into()).font(MICRO).color(fg))
-}
 
 /// The chain pill: the app only connects to Polygon mainnet.
 pub fn network_pill(t: &AppTheme, network: crate::model::Network) -> El {

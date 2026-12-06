@@ -962,7 +962,7 @@ mod tests {
     }
 
     #[test]
-    fn the_wallet_detail_shows_the_address_on_the_balance_card() {
+    fn the_wallet_detail_lists_the_three_balances_in_one_card() {
         let _locale = i18n::test_guard();
         let mut rt = rt(State::with_fixtures());
         tap(&mut rt, "menu/settings");
@@ -975,22 +975,16 @@ mod tests {
         settle(&mut rt);
         assert_eq!(rt.state.screen, Screen::Home);
         assert!(rt.find("home/balance").is_some(), "余额卡是详情页的第一张卡");
-        let shown = rt
-            .presented("home/address")
-            .expect("余额卡第一行显示钱包地址")
-            .0;
-        let copy = rt
-            .presented("home/copy")
-            .expect("地址旁边的复制按钮")
-            .0;
+        let pol = rt.presented("home/pol").expect("POL row").0;
+        let usdt = rt.presented("home/usdt").expect("USDT row").0;
+        let usdc = rt.presented("home/usdc").expect("USDC row").0;
         assert!(
-            copy[0] >= shown[0] + shown[2] - 1.0,
-            "复制按钮在地址之后: {shown:?} {copy:?}"
+            pol[1] < usdt[1] && usdt[1] < usdc[1],
+            "three balance rows top to bottom: {pol:?} {usdt:?} {usdc:?}"
         );
-        assert!(
-            shown[1] < rt.presented("home/balance").unwrap().0[1] + 60.0,
-            "地址在余额卡顶部"
-        );
+        for gone in ["home/address", "home/copy", "home/refresh"] {
+            assert!(rt.find(gone).is_none(), "{gone} is gone from the card");
+        }
         tap(&mut rt, "home/receive");
         settle(&mut rt);
         assert_eq!(rt.state.screen, Screen::Receive);
