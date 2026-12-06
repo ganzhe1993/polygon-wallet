@@ -562,6 +562,25 @@ where
     S: 'static,
     F: for<'a> Fn(&'a mut S) -> &'a mut rune::TextEdit + Clone + 'static,
 {
+    input_trailing(k, key, edit, field, placeholder, secure, None)
+}
+
+/// [`input`] with one accessory inside the box's trailing edge, such as the recipient
+/// scanner in the Send form. The accessory is part of the field, not a second control beside
+/// it, so it shares the border, focus ring and hit area.
+pub fn input_trailing<S, F>(
+    k: &Kit,
+    key: &str,
+    edit: &rune::TextEdit,
+    field: F,
+    placeholder: &str,
+    secure: bool,
+    trailing: Option<El>,
+) -> El
+where
+    S: 'static,
+    F: for<'a> Fn(&'a mut S) -> &'a mut rune::TextEdit + Clone + 'static,
+{
     let mut input = TextInput::new(edit)
         .placeholder(placeholder)
         .width(None)
@@ -569,6 +588,9 @@ where
         .on_edit(field);
     if secure {
         input = input.secure();
+    }
+    if let Some(trailing) = trailing {
+        input = input.trailing(trailing);
     }
     input.build(k).key(key)
 }

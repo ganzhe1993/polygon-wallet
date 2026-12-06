@@ -782,20 +782,15 @@ pub fn send(s: &State, t: &AppTheme) -> El {
                     .child(ui::labelled(
                         &k,
                         t!("send.to"),
-                        ui::input(
+                        ui::input_trailing(
                             &k,
                             "send/to",
                             &s.send.to,
                             |s: &mut State| &mut s.send.to,
                             t!("send.to_placeholder"),
                             false,
+                            Some(scan_icon(t)),
                         ),
-                    ))
-                    .child(ui::secondary(
-                        t,
-                        t!("send.scan"),
-                        "send/scan",
-                        |s: &mut State| s.open_scan(),
                     ))
                     .child(ui::labelled(
                         &k,
@@ -1079,6 +1074,25 @@ pub fn send(s: &State, t: &AppTheme) -> El {
         items.push(footer.pt(6.0));
     }
     ui::swipe_back(ui::screen(s, "send", t, top, ui::body(items), None))
+}
+
+/// The scanner control inside the recipient field: an icon only, named for readers and tests.
+/// It lives in `TextInput`'s trailing slot, so it shares the field's border and hit row.
+fn scan_icon(t: &AppTheme) -> El {
+    row()
+        .key("send/scan")
+        .role("button")
+        .label(t!("send.scan"))
+        .focusable(true)
+        .size(30.0, 30.0)
+        .radius(9.0)
+        .center()
+        .fill(rune::Color::TRANSPARENT)
+        .hover(t.brand_soft)
+        .press(t.brand.alpha(0.24))
+        .motion(rune::tok::motion::SNAPPY)
+        .on_press(|s: &mut State| s.open_scan())
+        .child(icons::qr(18.0, t.brand))
 }
 
 fn info_row(t: &AppTheme, label: &'static str, value: String) -> El {
