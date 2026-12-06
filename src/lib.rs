@@ -30,6 +30,7 @@ mod gate;
 mod i18n;
 mod keys;
 mod keystore;
+mod list_order;
 mod model;
 mod pepper;
 mod prefs;
@@ -122,6 +123,12 @@ const SCENES: &[(&str, fn(&mut State))] = &[
     ("list", scene_list),
     ("list-empty", scene_list_empty),
     ("list-loading", scene_list_loading),
+    ("list-many", scene_list_many),
+    ("list-edit", scene_list_edit),
+    ("list-many-ru", scene_list_many_ru),
+    ("list-many-hi", scene_list_many_hi),
+    ("list-search", scene_list_search),
+    ("list-search-none", scene_list_search_none),
     ("lock-checking", scene_lock_checking),
     ("lock-setup", scene_lock_setup),
     ("lock-denied", scene_lock_denied),
@@ -192,6 +199,7 @@ fn scene_wallets(s: &mut State) {
         address: SCENE_WALLET.into(),
         name: "Wallet".into(),
         created_at: s.now,
+        order: 0,
         balances: [0; 3],
         transfers: Vec::new(),
     }];
@@ -211,6 +219,58 @@ fn scene_list_empty(s: &mut State) {
 fn scene_list_loading(s: &mut State) {
     scene_list_empty(s);
     s.loading = true;
+}
+
+/// Four wallets in a saved order, so the list's drag affordance, the move-to-top shortcut and
+/// the count + search + New strip have something real to lay out.
+fn scene_list_many(s: &mut State) {
+    s.is_scene = true;
+    s.lock.stage = LockStage::Unlocked;
+    s.ready = true;
+    let now = s.now;
+    let wallet = |order: i64, name: &str, tail: &str, balances: [u128; 3]| model::Wallet {
+        address: format!("0x00000000000000000000000000000000000000{tail}"),
+        name: name.into(),
+        created_at: now - order * 1_000,
+        order,
+        balances,
+        transfers: Vec::new(),
+    };
+    s.wallets = vec![
+        wallet(0, "Daily", "11", [0, 1_240_000, 500_000]),
+        wallet(1, "Ops", "22", [0, 12_000, 0]),
+        wallet(2, "Savings", "33", [0, 0, 4_500_000]),
+        wallet(3, "Cold storage", "44", [0, 0, 0]),
+    ];
+}
+
+fn scene_list_edit(s: &mut State) {
+    scene_list_many(s);
+    s.list_edit = true;
+}
+
+fn scene_list_many_ru(s: &mut State) {
+    scene_list_many(s);
+    let locale = i18n::index_of("ru").unwrap();
+    i18n::set_locale(locale);
+    s.locale = locale;
+}
+
+fn scene_list_many_hi(s: &mut State) {
+    scene_list_many(s);
+    let locale = i18n::index_of("hi").unwrap();
+    i18n::set_locale(locale);
+    s.locale = locale;
+}
+
+fn scene_list_search(s: &mut State) {
+    scene_list_many(s);
+    s.search = TextEdit::new("ops");
+}
+
+fn scene_list_search_none(s: &mut State) {
+    scene_list_many(s);
+    s.search = TextEdit::new("zzz");
 }
 
 fn scene_lock_checking(s: &mut State) {
@@ -801,11 +861,15 @@ mod tests {
         );
         assert!(
             rt.presented("list/count").is_none(),
-            "an empty list has no count note"
+            "there is no wallet count note"
         );
         assert!(
             rt.presented("list/new").is_some(),
             "the empty list still offers New"
+        );
+        assert!(
+            rt.presented("list/search").is_some(),
+            "the search box keeps its place on an empty list"
         );
     }
 
@@ -875,33 +939,46 @@ mod tests {
     }
 
     #[test]
-    fn the_new_action_hugs_the_right_edge_of_the_note() {
+    fn the_entry_strip_starts_with_new_and_gives_the_rest_to_search() {
         let _locale = i18n::test_guard();
         let rt = rt(State::with_fixtures());
         let actions = rt.presented("list/actions").expect("actions row").0;
-        let note = rt.presented("list/count").expect("wallet count note").0;
         let new = rt.presented("list/new").expect("new wallet button").0;
+        let search = rt.presented("list/search").expect("search box").0;
 
+        assert!(
+            rt.presented("list/count").is_none(),
+            "the wallet count note is gone"
+        );
         assert!(
             new[2] < 120.0,
             "the action hugs its label, not half the phone: {new:?}"
         );
         assert!(
-            (new[0] + new[2] - (actions[0] + actions[2])).abs() < 1.0,
-            "the action ends at the row's right edge: {new:?} vs {actions:?}"
+            (new[0] - actions[0]).abs() < 1.0,
+            "New sits at the row's left edge: {new:?} vs {actions:?}"
         );
         assert!(
-            note[0] < new[0],
-            "the note is to the left of the action: {note:?} vs {new:?}"
+            search[0] >= new[0] + new[2] - 0.5,
+            "the search box follows New: {search:?} vs {new:?}"
+        );
+        let edit = rt.presented("list/edit").expect("edit button").0;
+        assert!(
+            search[0] + search[2] <= edit[0] + 0.5,
+            "the edit button follows the search box: {search:?} vs {edit:?}"
         );
         assert!(
-            (note[1] + note[3] / 2.0 - (new[1] + new[3] / 2.0)).abs() < 2.0,
-            "the note and the action share one line: {note:?} vs {new:?}"
+            (edit[0] + edit[2] - (actions[0] + actions[2])).abs() < 1.0,
+            "the edit button ends at the row's right edge: {edit:?} vs {actions:?}"
+        );
+        assert!(
+            (search[1] + search[3] / 2.0 - (new[1] + new[3] / 2.0)).abs() < 2.0,
+            "search and New share one line: {search:?} vs {new:?}"
         );
     }
 
     #[test]
-    fn the_empty_list_keeps_the_action_on_the_right_without_a_note() {
+    fn the_empty_list_keeps_the_same_entry_strip() {
         let _locale = i18n::test_guard();
         let mut rt = rt(State::with_fixtures());
         scene_list_empty(&mut rt.state);
@@ -912,9 +989,249 @@ mod tests {
         );
         let actions = rt.presented("list/actions").expect("actions row").0;
         let new = rt.presented("list/new").expect("new wallet button").0;
+        let search = rt.presented("list/search").expect("search box").0;
         assert!(
-            (new[0] + new[2] - (actions[0] + actions[2])).abs() < 1.0,
-            "the empty list still right-aligns the action: {new:?} vs {actions:?}"
+            (new[0] - actions[0]).abs() < 1.0,
+            "the empty list still starts with New on the left: {new:?} vs {actions:?}"
+        );
+        let edit = rt.presented("list/edit").expect("edit button").0;
+        assert!(
+            search[0] + search[2] <= edit[0] + 0.5,
+            "the empty list keeps the edit button after the search box: {search:?} vs {edit:?}"
+        );
+        assert!(
+            (edit[0] + edit[2] - (actions[0] + actions[2])).abs() < 1.0,
+            "the edit button still ends at the right edge: {edit:?} vs {actions:?}"
+        );
+    }
+
+    #[test]
+    fn the_reorder_controls_stay_hidden_until_the_edit_button() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_list_many(&mut rt.state);
+        settle(&mut rt);
+        let address = rt.state.wallets[0].address.clone();
+        let card = format!("wallet/{address}");
+        let top = format!("wallet/{address}/top");
+
+        assert!(
+            rt.presented(&top).is_none(),
+            "browsing draws no move-to-top shortcut"
+        );
+
+        tap(&mut rt, "list/edit");
+        settle(&mut rt);
+        assert!(
+            rt.presented(&top).is_some(),
+            "edit mode draws the reorder controls"
+        );
+        tap(&mut rt, &card);
+        assert_eq!(
+            rt.state.screen,
+            Screen::List,
+            "a card does not open its wallet while reordering"
+        );
+
+        tap(&mut rt, "list/edit");
+        settle(&mut rt);
+        assert!(
+            rt.presented(&top).is_none(),
+            "leaving edit mode takes the controls away"
+        );
+        tap(&mut rt, &card);
+        assert_eq!(rt.state.screen, Screen::Home, "browsing opens the wallet again");
+    }
+
+    #[test]
+    fn the_move_to_top_button_takes_a_wallet_to_the_first_slot() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_list_many(&mut rt.state);
+        settle(&mut rt);
+
+        let address = rt.state.wallets[2].address.clone();
+        assert_eq!(rt.state.wallets[2].name, "Savings");
+        assert!(
+            rt.presented(&format!("wallet/{address}/top")).is_none(),
+            "the shortcut is not drawn while browsing"
+        );
+        tap(&mut rt, "list/edit");
+        settle(&mut rt);
+        tap(&mut rt, &format!("wallet/{address}/top"));
+
+        assert_eq!(rt.state.screen, Screen::List, "the shortcut does not open it");
+        assert_eq!(
+            rt.state.wallets[0].address, address,
+            "Savings is the first card"
+        );
+        assert_eq!(rt.state.wallets.len(), 4, "nothing is dropped");
+        assert_eq!(
+            rt.state
+                .wallets
+                .iter()
+                .map(|wallet| wallet.order)
+                .collect::<Vec<_>>(),
+            vec![0, 1, 2, 3],
+            "the positions are rewritten as plain ranks, with no pin flag"
+        );
+        let actions = rt.presented("list/actions").expect("actions row").0;
+        let first = rt
+            .presented(&format!("wallet/{address}"))
+            .expect("the moved card")
+            .0;
+        assert!(
+            first[1] >= actions[1] + actions[3],
+            "the moved card is the first one under the strip: {first:?} vs {actions:?}"
+        );
+    }
+
+    #[test]
+    fn the_search_filters_the_list_by_name_or_address() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_list_many(&mut rt.state);
+        settle(&mut rt);
+
+        let daily = rt.state.wallets[0].address.clone();
+        let ops = rt.state.wallets[1].address.clone();
+        let savings = rt.state.wallets[2].address.clone();
+        type_into(&mut rt, "list/search", "ops");
+        assert!(
+            rt.presented(&format!("wallet/{ops}")).is_some(),
+            "the matching name is drawn"
+        );
+        assert!(
+            rt.presented(&format!("wallet/{daily}")).is_none(),
+            "non-matching names are filtered out"
+        );
+        assert!(
+            rt.presented("list/search-empty").is_none(),
+            "a hit is not the empty result"
+        );
+
+        rt.state.search = TextEdit::new("0033");
+        settle(&mut rt);
+        assert!(
+            rt.presented(&format!("wallet/{savings}")).is_some(),
+            "an address fragment finds its wallet"
+        );
+        assert!(
+            rt.presented(&format!("wallet/{ops}")).is_none(),
+            "the previous query is gone"
+        );
+
+        rt.state.search = TextEdit::new("zzz");
+        settle(&mut rt);
+        assert!(
+            rt.presented("list/search-empty").is_some(),
+            "no hit draws the empty result"
+        );
+        assert!(
+            rt.presented("list/empty").is_none(),
+            "an empty search result is not an empty wallet list"
+        );
+    }
+
+    #[test]
+    fn dragging_a_card_rewrites_the_saved_order() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_list_many(&mut rt.state);
+        settle(&mut rt);
+
+        tap(&mut rt, "list/edit");
+        settle(&mut rt);
+        let first = rt.state.wallets[0].address.clone();
+        let second = rt.state.wallets[1].address.clone();
+        let first_rect = rt
+            .presented(&format!("wallet/{first}"))
+            .expect("first card")
+            .0;
+        let second_rect = rt
+            .presented(&format!("wallet/{second}"))
+            .expect("second card")
+            .0;
+        // Start on the name (away from the move-to-top button), travel past the second card's
+        // midpoint, and release: the card lands after it.
+        let x = first_rect[0] + 44.0;
+        swipe(
+            &mut rt,
+            (x, first_rect[1] + first_rect[3] / 2.0),
+            (x, second_rect[1] + second_rect[3] * 0.8),
+        );
+
+        let ids: Vec<&str> = rt
+            .state
+            .wallets
+            .iter()
+            .map(|wallet| wallet.address.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            vec![second.as_str(), first.as_str(), rt.state.wallets[2].address.as_str(), rt.state.wallets[3].address.as_str()],
+            "the dragged card moved one slot down"
+        );
+        assert_eq!(
+            rt.state
+                .wallets
+                .iter()
+                .map(|wallet| wallet.order)
+                .collect::<Vec<_>>(),
+            vec![0, 1, 2, 3],
+            "the ranks are contiguous after a drop"
+        );
+    }
+
+    #[test]
+    fn a_reorder_is_written_to_the_cloud_rows() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        let vault = crate::keystore::memory();
+        let cloud = crate::remote::memory();
+        crate::keys::bind(&*vault, &*cloud, TEST_APP_PASSWORD).unwrap();
+        let master = crate::keys::master(&*vault, &*cloud).unwrap();
+        let first = crate::keys::create_wallet(&*cloud, &master, "First", 0).unwrap();
+        let second = crate::keys::create_wallet(&*cloud, &master, "Second", 1).unwrap();
+        state.vault = Some(vault);
+        state.remote = Some(cloud.clone());
+        state.wallets = vec![
+            model::Wallet {
+                address: first,
+                name: "First".into(),
+                created_at: 0,
+                order: 0,
+                balances: [0; 3],
+                transfers: Vec::new(),
+            },
+            model::Wallet {
+                address: second,
+                name: "Second".into(),
+                created_at: 0,
+                order: 1,
+                balances: [0; 3],
+                transfers: Vec::new(),
+            },
+        ];
+
+        state.move_wallet(0, 1);
+        state.flush_persist();
+
+        let mut saved = cloud
+            .wallets()
+            .unwrap()
+            .into_iter()
+            .map(|row| {
+                let profile =
+                    crate::keys::open_profile(&master, &row.address, &row.profile).unwrap();
+                crate::store::decode(&row.address, &profile).unwrap()
+            })
+            .collect::<Vec<_>>();
+        saved.sort_by_key(|wallet| wallet.order);
+        assert_eq!(
+            saved.iter().map(|wallet| wallet.name.as_str()).collect::<Vec<_>>(),
+            vec!["Second", "First"],
+            "the swapped ranks are in the sealed profiles, not only on screen"
         );
     }
 

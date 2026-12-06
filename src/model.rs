@@ -126,6 +126,9 @@ pub struct Wallet {
     pub address: String,
     pub name: String,
     pub created_at: i64,
+    /// The manual position in the wallet list, ascending. A drag or the move-to-top shortcut
+    /// rewrites the ranks of the rows it shifts; it is a list position, never a pin.
+    pub order: i64,
     /// Raw base units in `Asset::ALL` order.
     pub balances: [u128; 3],
     pub transfers: Vec<Transfer>,
@@ -139,6 +142,15 @@ impl Wallet {
     /// The address in the shortened form a row shows: `0xdecf…7498`.
     pub fn short_address(&self) -> String {
         short_address(&self.address)
+    }
+
+    /// Whether this wallet is a hit for the list's search box: a case-insensitive substring of
+    /// its name or address. An empty query matches every wallet.
+    pub fn matches(&self, query: &str) -> bool {
+        let query = query.trim().to_lowercase();
+        query.is_empty()
+            || self.name.to_lowercase().contains(&query)
+            || self.address.to_lowercase().contains(&query)
     }
 }
 
@@ -698,10 +710,29 @@ mod tests {
             address: "0xdecf995af84cc37807cbc1350aa09778abbcbcfd".into(),
             name: "Test".into(),
             created_at: 0,
+            order: 0,
             balances: [0; 3],
             transfers: Vec::new(),
         };
         assert_eq!(wallet.short_address(), "0xdecf…bcfd");
+    }
+
+    #[test]
+    fn the_search_matches_a_name_or_an_address() {
+        let wallet = Wallet {
+            address: "0xdecf995af84cc37807cbc1350aa09778abbcbcfd".into(),
+            name: "Monthly Ops".into(),
+            created_at: 0,
+            order: 0,
+            balances: [0; 3],
+            transfers: Vec::new(),
+        };
+        assert!(wallet.matches(""));
+        assert!(wallet.matches("   "));
+        assert!(wallet.matches("ops"));
+        assert!(wallet.matches("MONTHLY"));
+        assert!(wallet.matches("995a"), "a fragment of the address is enough");
+        assert!(!wallet.matches("savings"));
     }
 
     #[test]

@@ -319,6 +319,17 @@ right.
   death in Chinese; roughly one address in thirteen qualifies). This is a preference about what
   the app hands the user, never a property of the key: a typed password, an imported key and an
   address that already exists are never rewritten. (`src/keys.rs`)
+- **The wallet list order is one saved rank per wallet, and nothing else.** `Wallet::order`
+  is an ascending position sealed into the profile like the name; a drag rewrites the ranks of
+  the rows it shifts, and the row's move-to-top button is the same change with no pinned flag
+  and no pin time. Dragging and that button appear only after the search box's edit button puts
+  the list in its reorder mode; browsing stays a plain, tappable list. There is no separate
+  order table, no pin state and no cross-device order log. `State::sort_wallets` keeps the
+  vector sorted by rank then address, so a row that predates ranks (rank `0`) still has a
+  stable place. A filtered list is not draggable:
+  a drop among hidden rows would be a move the user cannot see. (`src/app.rs`,
+  `src/ui/list.rs`, `src/store.rs`)
+
 - **The QR is the raw key; the backup is a standard keystore.** Once the vault has opened the row,
   the QR contains `0x` + 64 hex and any EVM wallet can import it, so the screen must warn that
   anyone who sees it controls the wallet. The file path writes a standard Ethereum keystore v3 JSON

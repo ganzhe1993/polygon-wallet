@@ -23,6 +23,11 @@ use crate::model::{Asset, Transfer, Wallet};
 struct Profile {
     name: String,
     created_at: i64,
+    /// Ascending list position. A missing field (a row written before ordering existed, or by
+    /// an older build) falls back to `0` and the list tie-breaks by address, which is the
+    /// order the cloud returned before this field.
+    #[serde(default)]
+    order: i64,
     #[serde(default)]
     balances: [String; 3],
     #[serde(default)]
@@ -80,6 +85,7 @@ pub fn encode(wallet: &Wallet) -> String {
     let profile = Profile {
         name: wallet.name.clone(),
         created_at: wallet.created_at,
+        order: wallet.order,
         balances: wallet.balances.map(|value| value.to_string()),
         transfers: wallet.transfers.iter().map(transfer_to).collect(),
     };
@@ -109,6 +115,7 @@ pub fn decode(address: &str, text: &str) -> Option<Wallet> {
         address: address.to_ascii_lowercase(),
         name: profile.name,
         created_at: profile.created_at,
+        order: profile.order,
         balances,
         transfers,
     })
@@ -172,6 +179,7 @@ mod tests {
             address: "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf".into(),
             name: "Daily".into(),
             created_at: 123,
+            order: 7,
             balances: [1, 2, 3],
             transfers: vec![Transfer {
                 hash: "0xabc".into(),
@@ -192,6 +200,7 @@ mod tests {
         assert!(!json.contains("private"), "no key field in the profile: {json}");
         let loaded = decode(&source.address, &json).expect("profile decodes");
         assert_eq!(loaded.name, "Daily");
+        assert_eq!(loaded.order, 7, "the list position round-trips");
         assert_eq!(loaded.balances, [1, 2, 3]);
         assert_eq!(loaded.transfers.len(), 1);
         assert_eq!(loaded.transfers[0].confirmed, Some(true));

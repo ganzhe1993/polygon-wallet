@@ -182,6 +182,46 @@ pub fn lock_shield(size: f32, color: Color) -> El {
     glyph(&LOCK_SHIELD, size, color)
 }
 
+/// Searching: a lens with its handle at the lower right.
+pub const SEARCH: Icon = mark!(
+    "search",
+    r#"<circle cx="10.7" cy="10.7" r="6.4"/><path d="M15.4 15.4 20 20"/>"#
+);
+
+pub fn search(size: f32, color: Color) -> El {
+    glyph(&SEARCH, size, color)
+}
+
+/// Edit list: a pencil on the diagonal, with the rule it writes along.
+const PENCIL: Icon = mark!(
+    "pencil",
+    r#"<path d="M4 20l4.4-1.1L19.6 7.7a2.1 2.1 0 0 0 0-3l-1.3-1.3a2.1 2.1 0 0 0-3 0L4.1 14.6z"/><path d="M13.6 5.1l5.3 5.3"/>"#
+);
+
+pub fn pencil(size: f32, color: Color) -> El {
+    glyph(&PENCIL, size, color)
+}
+
+/// Move to top: an up arrow under a rule, the list shortcut's one action.
+const MOVE_TOP: Icon = mark!(
+    "move-top",
+    r#"<path d="M5 4.6h14"/><path d="M12 20V8.4"/><path d="M6.8 13.6 12 8.4l5.2 5.2"/>"#
+);
+
+pub fn move_top(size: f32, color: Color) -> El {
+    glyph(&MOVE_TOP, size, color)
+}
+
+/// The drag affordance: two columns of three dots. Decorative — the whole row drags.
+const GRIP: Icon = mark!(
+    "grip",
+    r#"<circle cx="9.4" cy="6.6" r="1.35" fill="currentColor" stroke="none"/><circle cx="14.6" cy="6.6" r="1.35" fill="currentColor" stroke="none"/><circle cx="9.4" cy="12" r="1.35" fill="currentColor" stroke="none"/><circle cx="14.6" cy="12" r="1.35" fill="currentColor" stroke="none"/><circle cx="9.4" cy="17.4" r="1.35" fill="currentColor" stroke="none"/><circle cx="14.6" cy="17.4" r="1.35" fill="currentColor" stroke="none"/>"#
+);
+
+pub fn grip(size: f32, color: Color) -> El {
+    glyph(&GRIP, size, color)
+}
+
 /// A bin: lid, handle and a can that tapers as it descends.
 const TRASH: Icon = mark!(
     "trash",

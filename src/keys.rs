@@ -300,12 +300,14 @@ pub fn create_wallet(
     remote: &dyn Remote,
     master: &[u8; 32],
     name: &str,
+    order: i64,
 ) -> Result<String, KeyError> {
     let (key, address) = new_key_and_address()?;
     let wallet = Wallet {
         address: address.clone(),
         name: name.to_string(),
         created_at: crate::model::now_ms(),
+        order,
         balances: [0; 3],
         transfers: Vec::new(),
     };
@@ -537,7 +539,7 @@ mod tests {
         let cloud = crate::remote::memory();
         bind(&*vault, &*cloud, PASSWORD).unwrap();
         let app_master = master(&*vault, &*cloud).unwrap();
-        let address = create_wallet(&*cloud, &app_master, "Daily").unwrap();
+        let address = create_wallet(&*cloud, &app_master, "Daily", 0).unwrap();
         assert_eq!(address.len(), 42);
         assert!(
             !address.contains(UNLUCKY_DIGIT),
@@ -560,7 +562,7 @@ mod tests {
         let cloud = crate::remote::memory();
         bind(&*vault, &*cloud, PASSWORD).unwrap();
         let app_master = master(&*vault, &*cloud).unwrap();
-        let address = create_wallet(&*cloud, &app_master, "Daily").unwrap();
+        let address = create_wallet(&*cloud, &app_master, "Daily", 0).unwrap();
 
         change_password(&*vault, &*cloud, PASSWORD, "a new long password").unwrap();
         assert_eq!(*saved_password(&*vault).unwrap(), "a new long password");
@@ -605,7 +607,7 @@ mod tests {
         let cloud = crate::remote::memory();
         bind(&*vault, &*cloud, PASSWORD).unwrap();
         let app_master = master(&*vault, &*cloud).unwrap();
-        let address = create_wallet(&*cloud, &app_master, "Daily").unwrap();
+        let address = create_wallet(&*cloud, &app_master, "Daily", 0).unwrap();
 
         let key = wallet_key(&*cloud, &app_master, &address).unwrap();
         assert_eq!(evm::address_from_key(&key).unwrap(), address);

@@ -193,7 +193,7 @@ macro_rules! t {
     };
 }
 
-/// `tn!` for a plural key and count, e.g. `tn!("list.count", s.wallets.len())`.
+/// `tn!` for a plural key and count, e.g. `tn!("time.minutes", minutes)`.
 #[macro_export]
 macro_rules! tn {
     ($key:literal, $n:expr) => {
@@ -290,8 +290,8 @@ mod tests {
             tf("home.remove_confirm", &[("name", "Test")]),
             "Delete Test from your cloud database?"
         );
-        assert_eq!(tn("list.count", 1), "1 wallet");
-        assert_eq!(tn("list.count", 3), "3 wallets");
+        assert_eq!(tn("time.minutes", 1), "1 minute ago");
+        assert_eq!(tn("time.minutes", 3), "3 minutes ago");
     }
 
     #[test]
@@ -312,7 +312,7 @@ mod tests {
         assert_eq!(plural(pt, 0), "one");
         assert_eq!(plural(pt, 1), "one");
         assert_eq!(plural(pt, 2), "other");
-        assert_eq!(tn("list.count", 1), "1 carteira");
+        assert_eq!(tn("time.minutes", 1), "há 1 minuto");
         set_locale(0);
     }
 

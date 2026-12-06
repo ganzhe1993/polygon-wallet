@@ -452,7 +452,12 @@ pub enum LoadEvent {
 }
 /// What the create worker reports back to `tick`.
 pub enum CreateEvent {
-    Created { name: String, address: String },
+    Created {
+        name: String,
+        address: String,
+        /// The rank sealed into the new wallet's profile.
+        order: i64,
+    },
     Failed(&'static str),
 }
 
@@ -560,7 +565,17 @@ fn persist_worker(
 
 pub struct State {
     pub screen: Screen,
+    /// Every wallet in its saved manual order (`Wallet::order`, then address as the tie-break).
+    /// Every mutation keeps this vector sorted, so the list view can draw it as-is.
     pub wallets: Vec<Wallet>,
+    /// The list's search box. Empty shows every wallet; otherwise the view filters by
+    /// `Wallet::matches` and draws plain result cards instead of the draggable list.
+    pub search: TextEdit,
+    /// The list's drag-reorder machine. Only `ui::list` reads it.
+    pub list_order: crate::list_order::ListOrder,
+    /// Whether the list is in its reorder mode. It starts off: browsing shows plain, tappable
+    /// cards, and the edit button reveals the drag grip and the move-to-top shortcut.
+    pub list_edit: bool,
     /// 当前查看哪个钱包。地址、余额、交易记录都是公开数据，选中它不需要密码。
     pub selected: Option<usize>,
     pub network: Network,
@@ -674,6 +689,12 @@ impl Default for State {
     }
 }
 
+/// The list's one ordering: the saved manual rank, then the address so equal ranks still have
+/// a stable order (a row written before ranks existed decodes with rank `0`).
+fn wallet_order(a: &Wallet, b: &Wallet) -> std::cmp::Ordering {
+    a.order.cmp(&b.order).then_with(|| a.address.cmp(&b.address))
+}
+
 impl State {
     /// The neutral account tests start from. Tests that need funds or history set them on the
     /// wallet or the chain double explicitly; nothing here resembles a real user's data.
@@ -688,6 +709,7 @@ impl State {
             address: Self::TEST_WALLET_ADDRESS.into(),
             name: "Test".into(),
             created_at: now_ms(),
+            order: 0,
             balances: [0; 3],
             transfers: Vec::new(),
         };
@@ -712,9 +734,14 @@ impl State {
 
     fn with_wallets(wallets: Vec<Wallet>) -> State {
         let now = now_ms();
+        let mut wallets = wallets;
+        wallets.sort_by(wallet_order);
         State {
             screen: Screen::List,
             wallets,
+            search: TextEdit::new(""),
+            list_order: crate::list_order::ListOrder::default(),
+            list_edit: false,
             selected: None,
             network: Network::Mainnet,
             locale: crate::i18n::locale(),
@@ -826,11 +853,18 @@ impl State {
         self.backup.secret = None;
     }
 
-    /// 底部菜单「钱包」的入口：回到钱包列表首页。
+    /// 底部菜单「钱包」的入口：回到钱包列表首页。列表回到浏览状态，排序只在编辑时显示。
     pub fn show_wallet_list(&mut self) {
         self.scan.stop();
         self.forget_backup();
+        self.list_edit = false;
         self.screen = Screen::List;
+    }
+
+    /// The edit button: browsing and reordering are two modes. Only the reorder mode draws the
+    /// drag grip and the move-to-top shortcut, and only it makes a card draggable.
+    pub fn toggle_list_edit(&mut self) {
+        self.list_edit = !self.list_edit;
     }
 
     /// 点钱包卡片：公开数据直接可见。切到别的钱包时清掉上一个的临时表单。
@@ -839,6 +873,7 @@ impl State {
             return;
         }
         self.selected = Some(index);
+        self.list_edit = false;
         self.wallet_detail = WalletDetail::default();
         self.clear_backup_fields();
         self.backup = BackupForm::default();
@@ -849,6 +884,87 @@ impl State {
         self.history_task = None;
         self.screen = Screen::Home;
         self.start_refresh();
+    }
+
+    /// Sorts the wallets into their saved manual order and keeps the open wallet selected by
+    /// address, so a reorder can never change which wallet the detail screen is showing.
+    fn sort_wallets(&mut self) {
+        let selected = self
+            .selected
+            .and_then(|index| self.wallets.get(index))
+            .map(|wallet| wallet.address.clone());
+        self.wallets.sort_by(wallet_order);
+        if let Some(address) = selected {
+            self.selected = self
+                .wallets
+                .iter()
+                .position(|wallet| wallet.address.eq_ignore_ascii_case(&address));
+        }
+    }
+
+    /// Opens the wallet with `address` wherever the current order puts it.
+    pub fn open_wallet_by_address(&mut self, address: &str) {
+        if let Some(index) = self.wallet_index(address) {
+            self.open_wallet(index);
+        }
+    }
+
+    fn wallet_index(&self, address: &str) -> Option<usize> {
+        self.wallets
+            .iter()
+            .position(|wallet| wallet.address.eq_ignore_ascii_case(address))
+    }
+
+    /// The rank a new wallet takes so it appears at the top of the list immediately, like the
+    /// old `insert(0)` did; the next drag or shortcut rewrites its rank with everyone else's.
+    fn front_order(&self) -> i64 {
+        self.wallets
+            .iter()
+            .map(|wallet| wallet.order)
+            .min()
+            .unwrap_or(0)
+            - 1
+    }
+
+    /// Applies a committed drag: remove the card at `from` and insert it at `to`. Both are
+    /// display indices into `wallets`. The ranks of the shifted rows are rewritten and their
+    /// profiles queued for the cloud; no frame waits for the round trip.
+    pub fn move_wallet(&mut self, from: usize, to: usize) {
+        if from >= self.wallets.len() || to >= self.wallets.len() || from == to {
+            return;
+        }
+        let before: Vec<(String, i64)> = self
+            .wallets
+            .iter()
+            .map(|wallet| (wallet.address.clone(), wallet.order))
+            .collect();
+        let wallet = self.wallets.remove(from);
+        self.wallets.insert(to, wallet);
+        for (index, wallet) in self.wallets.iter_mut().enumerate() {
+            wallet.order = index as i64;
+        }
+        self.request_order_saves(&before);
+    }
+
+    /// The row's move-to-top shortcut: the same change a drag into the first slot makes. It is a
+    /// convenience, not a pin: there is no pinned flag and no pin time, only a list position.
+    pub fn move_wallet_to_top(&mut self, address: &str) {
+        if let Some(index) = self.wallet_index(address) {
+            self.move_wallet(index, 0);
+        }
+    }
+
+    fn request_order_saves(&mut self, before: &[(String, i64)]) {
+        for (address, order) in before {
+            let changed = self
+                .wallets
+                .iter()
+                .find(|wallet| wallet.address.eq_ignore_ascii_case(address))
+                .is_some_and(|wallet| wallet.order != *order);
+            if changed {
+                self.save_wallet_soon(address);
+            }
+        }
     }
 
     /// One step back, per screen.
@@ -912,6 +1028,7 @@ impl State {
     pub fn start_create(&mut self) {
         self.forget_backup();
         self.reset_create();
+        self.list_edit = false;
         self.screen = Screen::Create;
     }
 
@@ -1485,6 +1602,7 @@ impl State {
         match event {
             LoadEvent::Loaded(wallets) => {
                 self.wallets = wallets;
+                self.sort_wallets();
                 self.selected = None;
                 self.cloud_error = None;
             }
@@ -1863,6 +1981,7 @@ impl State {
         self.scan.stop();
         self.forget_backup();
         self.language_open = false;
+        self.list_edit = false;
         self.screen = Screen::AppSettings;
     }
 
@@ -1947,14 +2066,19 @@ impl State {
             return;
         };
         self.create.working = true;
+        let order = self.front_order();
         let (sender, receiver) = channel();
         std::thread::spawn(move || {
             let result = (|| {
                 let master = keys::master(&*vault, &*remote).map_err(create_failure)?;
-                keys::create_wallet(&*remote, &master, &name).map_err(create_failure)
+                keys::create_wallet(&*remote, &master, &name, order).map_err(create_failure)
             })();
             let event = match result {
-                Ok(address) => CreateEvent::Created { name, address },
+                Ok(address) => CreateEvent::Created {
+                    name,
+                    address,
+                    order,
+                },
                 Err(key) => CreateEvent::Failed(key),
             };
             let _ = sender.send(event);
@@ -1965,11 +2089,16 @@ impl State {
     fn apply_create_event(&mut self, event: CreateEvent) -> bool {
         self.create_task = None;
         match event {
-            CreateEvent::Created { name, address } => {
+            CreateEvent::Created {
+                name,
+                address,
+                order,
+            } => {
                 let wallet = Wallet {
-                    address,
+                    address: address.clone(),
                     name,
                     created_at: now_ms(),
+                    order,
                     balances: [0; 3],
                     transfers: Vec::new(),
                 };
@@ -1977,14 +2106,18 @@ impl State {
                 // dismiss: the new account opens on its detail page immediately. If the user
                 // left the form while the worker ran, keep their screen and let the row appear
                 // first in the list instead of pulling them into the detail page.
-                self.wallets.insert(0, wallet);
+                self.wallets.push(wallet);
+                self.sort_wallets();
+                let index = self.wallet_index(&address);
                 let still_creating = self.screen == Screen::Create;
                 // The sealed cloud row is the key's only copy until the user exports one, so the
                 // detail page opens with the backup prompt.
-                self.backup_prompt = self.wallets[0].address.clone().into();
+                if index.is_some() {
+                    self.backup_prompt = Some(address);
+                }
                 self.reset_create();
-                if still_creating {
-                    self.open_wallet(0);
+                if still_creating && let Some(index) = index {
+                    self.open_wallet(index);
                 }
             }
             CreateEvent::Failed(key) => {
