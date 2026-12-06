@@ -295,6 +295,11 @@ right.
   replacement with the same copy/paste/acknowledge ritual, and re-seals that one record: no wallet
   key is downloaded, re-encrypted or re-uploaded, because every wallet key is sealed by the master
   and the master does not change. Backups already made keep the old password.
+- **Generated values avoid the digit `4`.** A generated app password is drawn without it, and
+  `keys::create_wallet` keeps drawing keys until the derived address contains none (`4` reads as
+  death in Chinese; roughly one address in thirteen qualifies). This is a preference about what
+  the app hands the user, never a property of the key: a typed password, an imported key and an
+  address that already exists are never rewritten. (`src/keys.rs`)
 - **The QR is the raw key; the backup is a standard keystore.** Once the vault has opened the row,
   the QR contains `0x` + 64 hex and any EVM wallet can import it, so the screen must warn that
   anyone who sees it controls the wallet. The file path writes a standard Ethereum keystore v3 JSON

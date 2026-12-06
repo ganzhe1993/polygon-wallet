@@ -36,13 +36,20 @@ use crate::store;
 /// above a four-digit PIN.
 pub const MIN_PASSWORD: usize = 8;
 
+/// The digit this build keeps out of every value it generates. `4` reads as death in Chinese,
+/// so a generated password and a generated wallet address are drawn without it. This is a
+/// preference about what the app hands the user, never a property of the key: a typed password,
+/// an imported key and an address that already exists are never rewritten.
+const UNLUCKY_DIGIT: char = '4';
+
 /// Characters a generated password is drawn from: the alphanumerics a person can read back
-/// without confusing one for another. `0`, `O`, `1`, `I` and `l` are gone; lowercase `o` stays,
-/// and with the digit gone it is unambiguous. The count is not a power of two, so
-/// [`generate_password`] rejects the biased tail instead of folding it in.
+/// without confusing one for another. `0`, `O`, `1`, `I` and `l` are gone, and so is `4` (see
+/// [`UNLUCKY_DIGIT`]); lowercase `o` stays, and with the digit gone it is unambiguous. The count
+/// is not a power of two, so [`generate_password`] rejects the biased tail instead of folding it
+/// in.
 const PASSWORD_ALPHABET: &[u8] =
-    b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-/// 32 random characters, written in eight groups of four. At log2(57) ≈ 5.83 bits per character
+    b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz2356789";
+/// 32 random characters, written in eight groups of four. At log2(56) ≈ 5.81 bits per character
 /// that is about 186 bits: far beyond what an offline attack on the Argon2id master record can
 /// reach, and still short enough to copy or write down by hand.
 const PASSWORD_CHARS: usize = 32;
@@ -156,8 +163,8 @@ pub fn generate_password() -> Result<Zeroizing<String>, KeyError> {
     let groups = PASSWORD_CHARS / PASSWORD_GROUP;
     let mut out = String::with_capacity(PASSWORD_CHARS + groups - 1);
     let mut drawn = 0usize;
-    // 228 is the largest multiple of the alphabet below 256; the tail is dropped so the modulo
-    // cannot favour the first letters. A full batch is all but certain to finish 32 characters.
+    // A multiple of the alphabet that fits below 256; the tail is dropped so the modulo cannot
+    // favour the first letters. A full batch is all but certain to finish 32 characters.
     let limit = 256 - (256 % PASSWORD_ALPHABET.len());
     while drawn < PASSWORD_CHARS {
         let mut batch = [0u8; 64];
@@ -273,6 +280,20 @@ pub fn change_password(
     save_password(vault, new)
 }
 
+/// A fresh wallet key and the address it derives to, redrawn until the address has no
+/// [`UNLUCKY_DIGIT`]. The address is derived rather than chosen, so the only way to skip an
+/// unlucky one is another key. Each draw clears the filter with probability (15/16)^40 ≈ 1 in
+/// 13, so a few derivations are expected and the key keeps all 256 random bits.
+fn new_key_and_address() -> Result<(Zeroizing<[u8; 32]>, String), KeyError> {
+    loop {
+        let key = evm::generate_key().map_err(|_| KeyError::Key)?;
+        let address = evm::address_from_key(&key).map_err(|_| KeyError::Key)?;
+        if !address.contains(UNLUCKY_DIGIT) {
+            return Ok((key, address));
+        }
+    }
+}
+
 /// Generates a wallet key, seals it and its profile, and writes the one row that holds them.
 /// Returns the public address.
 pub fn create_wallet(
@@ -280,8 +301,7 @@ pub fn create_wallet(
     master: &[u8; 32],
     name: &str,
 ) -> Result<String, KeyError> {
-    let key = evm::generate_key().map_err(|_| KeyError::Key)?;
-    let address = evm::address_from_key(&key).map_err(|_| KeyError::Key)?;
+    let (key, address) = new_key_and_address()?;
     let wallet = Wallet {
         address: address.clone(),
         name: name.to_string(),
@@ -464,6 +484,29 @@ mod tests {
                 );
             }
         }
+        assert!(
+            !password.contains(UNLUCKY_DIGIT),
+            "a generated password never carries a 4"
+        );
+    }
+
+    #[test]
+    fn generated_values_avoid_the_digit_four() {
+        assert!(!PASSWORD_ALPHABET.contains(&(UNLUCKY_DIGIT as u8)));
+        for _ in 0..8 {
+            let password = generate_password().unwrap();
+            assert!(
+                !password.contains(UNLUCKY_DIGIT),
+                "the generated password carries a 4"
+            );
+        }
+        // Eight addresses that all avoid 4 by chance are a ~1e-9 coincidence, so this fails if
+        // the filter is ever dropped from the draw.
+        for _ in 0..8 {
+            let (key, address) = new_key_and_address().unwrap();
+            assert_eq!(evm::address_from_key(&key).unwrap(), address);
+            assert!(!address.contains(UNLUCKY_DIGIT), "`{address}` carries a 4");
+        }
     }
 
     #[test]
@@ -496,6 +539,10 @@ mod tests {
         let app_master = master(&*vault, &*cloud).unwrap();
         let address = create_wallet(&*cloud, &app_master, "Daily").unwrap();
         assert_eq!(address.len(), 42);
+        assert!(
+            !address.contains(UNLUCKY_DIGIT),
+            "a generated address never carries a 4"
+        );
 
         let key = wallet_key(&*cloud, &app_master, &address).unwrap();
         assert_eq!(evm::address_from_key(&key).unwrap(), address);
