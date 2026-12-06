@@ -29,15 +29,12 @@ pub fn list(s: &State, t: &AppTheme) -> El {
     // The cloud is the only source of wallets: an unreachable database must not read as "you
     // have no wallets". Loading is a plain line so the empty state does not flash first.
     if s.wallets.is_empty() {
-        let mut items: Vec<El> = vec![actions];
-        if let Some(error) = cloud_error_card(t, s.cloud_error) {
-            items.push(error);
-        }
+        let mut cards: Vec<El> = Vec::new();
         // "No wallets yet" is a conclusion, not a placeholder: it waits until the read has
         // actually answered with an empty list. While the read is in flight (or failed) the
-        // line or the error card above is the whole answer.
+        // error card above is the whole answer.
         if s.cloud_error.is_none() && !s.loading {
-            items.push(
+            cards.push(
                 ui::empty(
                     t,
                     icons::wallet(26.0, t.brand),
@@ -48,7 +45,13 @@ pub fn list(s: &State, t: &AppTheme) -> El {
                 .pt(24.0),
             );
         }
-        return ui::screen(s, "list", t, el(), ui::body(items), None);
+        return list_frame(
+            s,
+            t,
+            actions,
+            cloud_error_card(t, s.cloud_error),
+            results(cards),
+        );
     }
 
     let query = s.search.text.trim();
@@ -152,7 +155,7 @@ fn list_frame(
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .px(metrics::PAD)
+        .px(metrics::LIST_PAD)
         .pb(metrics::PAD + 8.0)
         .child(actions);
     if let Some(error) = error {

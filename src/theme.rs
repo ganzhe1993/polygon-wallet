@@ -119,6 +119,10 @@ pub fn kit(dark: bool) -> Kit {
 /// A tiny vertical rhythm shared by every screen.
 pub mod metrics {
     pub const PAD: f32 = 20.0;
+    /// The wallet list's horizontal inset. The list is a stack of cards rather than a page body,
+    /// so it sits closer to the screen edge than `PAD`; every list state (cards, results, the
+    /// empty note) uses this one value.
+    pub const LIST_PAD: f32 = 15.0;
     pub const CARD_RADIUS: f32 = 18.0;
     pub const HEADER_H: f32 = 48.0;
     /// The desktop window's own titlebar band, above the fixed 390 x 844 phone frame.
