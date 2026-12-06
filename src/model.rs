@@ -67,16 +67,6 @@ impl Asset {
         }
     }
 
-    /// The mark in the asset's badge: one letter each, so the three rows scan apart without a
-    /// token logo asset.
-    pub fn glyph(self) -> &'static str {
-        match self {
-            Asset::Pol => "P",
-            Asset::Usdt => "T",
-            Asset::Usdc => "$",
-        }
-    }
-
     pub fn decimals(self) -> u8 {
         match self {
             Asset::Pol => 18,

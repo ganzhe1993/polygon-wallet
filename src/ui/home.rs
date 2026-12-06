@@ -297,9 +297,10 @@ fn balance_card(t: &AppTheme, pol: u128, usdt: u128, usdc: u128) -> El {
     let gradient = crate::theme::brand_gradient(t.dark);
     let ink = rune::Color::WHITE;
     let ink_soft = rune::Color::WHITE.alpha(0.68);
-    let line = rune::Color::WHITE.alpha(0.14);
-    // The card is the wallet's whole balance: three asset rows, nothing else. The address and
-    // its copy control live on Receive, and opening a wallet already refreshes these numbers.
+    // The card is the wallet's whole balance: three asset rows, nothing else. The rows are
+    // separated by space, not rules — the badges and tickers already divide the column, and a
+    // hairline on the saturated gradient reads as noise. The address and its copy control live
+    // on Receive, and opening a wallet already refreshes these numbers.
     col()
         .key("home/balance")
         .w_full()
@@ -309,9 +310,7 @@ fn balance_card(t: &AppTheme, pol: u128, usdt: u128, usdc: u128) -> El {
         .border(1.0, rune::Color::WHITE.alpha(0.12))
         .shadow(14.0, 30.0, t.shadow)
         .child(asset_row(Asset::Pol, pol, ink, ink_soft))
-        .child(el().h(1.0).w_full().fill(line))
         .child(asset_row(Asset::Usdt, usdt, ink, ink_soft))
-        .child(el().h(1.0).w_full().fill(line))
         .child(asset_row(Asset::Usdc, usdc, ink, ink_soft))
 }
 
@@ -328,9 +327,7 @@ fn asset_row(asset: Asset, raw: u128, ink: rune::Color, ink_soft: rune::Color) -
                 .radius(12.0)
                 .center()
                 .fill(ink.alpha(0.14))
-                .child(
-                    text(asset.glyph()).font(ui::HEADING).color(ink),
-                ),
+                .child(icons::asset_mark(asset, ink)),
         )
         .child(
             text(asset.symbol())

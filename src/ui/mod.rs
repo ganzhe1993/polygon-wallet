@@ -30,7 +30,7 @@ pub mod setup;
 
 pub const TITLE: TextStyle = TextStyle::new(21.0, 600.0);
 pub const HEADING: TextStyle = TextStyle::new(16.0, 600.0);
-pub const AMOUNT: TextStyle = TextStyle::new(18.0, 600.0);
+pub const AMOUNT: TextStyle = TextStyle::new(16.0, 600.0);
 pub const BODY: TextStyle = TextStyle::new(14.0, 450.0);
 pub const LABEL: TextStyle = TextStyle::new(13.0, 550.0);
 pub const CAPTION: TextStyle = TextStyle::new(12.0, 450.0);
