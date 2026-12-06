@@ -1,14 +1,16 @@
 //! Change the app-wide password.
 //!
 //! The current password is typed again and checked against the master record in Cloudflare, so
-//! an unlocked window is not enough to replace it. The worker re-seals that one 32-byte master
-//! and updates the vault; no wallet key is downloaded, re-encrypted or re-uploaded, because the
-//! master seals every wallet key and does not change. Backups made earlier keep the password
-//! they were exported with, because a backup has to be self-contained on another device.
+//! an unlocked window is not enough to replace it. The replacement is generated here, shown once
+//! and confirmed by pasting it back, so the user never has to invent one. The worker re-seals
+//! that one 32-byte master and updates the vault; no wallet key is downloaded, re-encrypted or
+//! re-uploaded, because the master seals every wallet key and does not change. Backups made
+//! earlier keep the password they were exported with, because a backup has to be self-contained
+//! on another device.
 
 use rune::{El, col, text};
 
-use crate::app::{MIN_PASSWORD, State};
+use crate::app::State;
 use crate::i18n;
 use crate::t;
 use crate::theme::AppTheme;
@@ -50,14 +52,7 @@ pub fn password(s: &State, t: &AppTheme) -> El {
             .child(ui::labelled(
                 &k,
                 t!("password.label"),
-                ui::input(
-                    &k,
-                    "password/new",
-                    &s.password_form.new,
-                    |s: &mut State| &mut s.password_form.new,
-                    t!("password.new_placeholder"),
-                    true,
-                ),
+                ui::secret_value(t, "password/new", &s.password_form.new),
             ))
             .child(ui::labelled(
                 &k,
@@ -76,14 +71,11 @@ pub fn password(s: &State, t: &AppTheme) -> El {
                     .w_full()
                     .gap(4.0)
                     .child(
-                        text(i18n::tf(
-                            "password.rule",
-                            &[("n", &MIN_PASSWORD.to_string())],
-                        ))
-                        .font(ui::CAPTION_LH)
-                        .color(t.faint)
-                        .w_full()
-                        .wrap(),
+                        text(t!("password.generated_hint"))
+                            .font(ui::CAPTION_LH)
+                            .color(t.faint)
+                            .w_full()
+                            .wrap(),
                     )
                     .child(
                         text(t!("password.scope"))
@@ -94,6 +86,14 @@ pub fn password(s: &State, t: &AppTheme) -> El {
                     ),
             ),
     );
+
+    items.push(ui::ack(
+        t,
+        "password/saved",
+        t!("setup.saved_ack"),
+        s.password_form.saved,
+        |s: &mut State| s.toggle_password_saved(),
+    ));
 
     items.push(ui::notice(
         t,
@@ -114,8 +114,9 @@ pub fn password(s: &State, t: &AppTheme) -> El {
 
     let valid = !s.password_form.working
         && !s.password_form.current.text.is_empty()
-        && s.password_form.new.text.chars().count() >= MIN_PASSWORD
-        && s.password_form.new.text == s.password_form.confirm.text
+        && !s.password_form.new.is_empty()
+        && s.password_form.new.as_str() == s.password_form.confirm.text.as_str()
+        && s.password_form.saved
         && s.vault.is_some();
     items.push(ui::footer([
         ui::primary(

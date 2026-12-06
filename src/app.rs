@@ -198,12 +198,14 @@ impl Default for BackupForm {
     }
 }
 
-/// 修改 app 密码页的临时表单。旧密码必须现场输入，并拿云端主记录验一遍，
-/// 所以是三栏：旧、新、确认。
+/// 修改 app 密码页的临时表单。旧密码必须现场输入，并拿云端主记录验一遍；新密码由 App
+/// 生成，只在这里显示一次，复制保存后还要粘贴确认。
 pub struct PasswordForm {
     pub current: TextEdit,
-    pub new: TextEdit,
+    pub new: Zeroizing<String>,
     pub confirm: TextEdit,
+    /// 用户确认已经把新密码存到本设备之外。
+    pub saved: bool,
     pub error: Option<&'static str>,
     pub working: bool,
 }
@@ -212,12 +214,24 @@ impl Default for PasswordForm {
     fn default() -> Self {
         Self {
             current: TextEdit::new(""),
-            new: TextEdit::new(""),
+            new: Zeroizing::new(String::new()),
             confirm: TextEdit::new(""),
+            saved: false,
             error: None,
             working: false,
         }
     }
+}
+
+/// 设置页第一步的密码来源。库的三种状态对应三种做法，绝不混用。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SetupPassword {
+    /// 这台设备第一次建库：密码由 App 生成，显示一次，复制保存后粘贴确认。
+    Generated,
+    /// 库里已经有钱包：输入建库时用的那个密码；绝不新建主密钥。
+    Existing,
+    /// 重连：密码已经在保险柜里，密码页不会再把它画出来。
+    Saved,
 }
 
 /// 首次启动的两步设置：先定加密密码，再接 Cloudflare。任何一步没完成都不进主界面。
@@ -239,9 +253,14 @@ impl SetupStep {
 /// 设置页的临时表单。token 只在提交时离开这一帧，随后进入系统保险柜。
 pub struct SetupForm {
     pub step: SetupStep,
-    pub password: TextEdit,
+    pub mode: SetupPassword,
+    /// `Generated`: 这台设备生成的候选密码；`Saved`: 保险柜里的副本（只供提交，不显示）；
+    /// `Existing`: 空，提交时改用 `existing`。
+    pub password: Zeroizing<String>,
     pub confirm: TextEdit,
-    /// 用户确认已经把密码抄下来了。没有这个确认不能往下走。
+    /// 已有数据库模式里输入的建库密码。
+    pub existing: TextEdit,
+    /// 用户确认已经把生成的密码存到本设备之外。没有这个确认不能往下走。
     pub saved: bool,
     pub token: TextEdit,
     pub account: TextEdit,
@@ -256,8 +275,10 @@ impl Default for SetupForm {
     fn default() -> Self {
         Self {
             step: SetupStep::Password,
-            password: TextEdit::new(""),
+            mode: SetupPassword::Generated,
+            password: Zeroizing::new(String::new()),
             confirm: TextEdit::new(""),
+            existing: TextEdit::new(""),
             saved: false,
             token: TextEdit::new(""),
             account: TextEdit::new(""),
@@ -1053,17 +1074,44 @@ impl State {
 
     // ------------------------------------------------------------- password flow
 
-    /// Opens the change form. The current password must be typed again: the vault already
-    /// holds it, but an unlocked window must not be enough to replace it.
+    /// Opens the change form with a fresh generated password. The current password must still be
+    /// typed again: the vault holds it, but an unlocked window must not be enough to replace it.
     pub fn open_password_change(&mut self) {
         self.password_form = PasswordForm::default();
+        if !self.refresh_new_password() {
+            self.password_form.error = Some("password.failed");
+        }
         self.password_task = None;
         self.screen = Screen::Password;
     }
 
+    /// Replaces the generated candidate and clears the confirmation built on it.
+    fn refresh_new_password(&mut self) -> bool {
+        match keys::generate_password() {
+            Ok(password) => {
+                self.password_form.new = password;
+                self.password_form.confirm = TextEdit::new("");
+                self.password_form.saved = false;
+                true
+            }
+            Err(_) => {
+                self.password_form.new = Zeroizing::new(String::new());
+                false
+            }
+        }
+    }
+
+    /// The acknowledgement that the regenerated password was saved outside this device.
+    pub fn toggle_password_saved(&mut self) {
+        self.password_form.saved = !self.password_form.saved;
+        if self.password_form.saved {
+            self.password_form.error = None;
+        }
+    }
+
     pub fn reset_password_form(&mut self) {
         self.password_form.current.text.zeroize();
-        self.password_form.new.text.zeroize();
+        self.password_form.new.zeroize();
         self.password_form.confirm.text.zeroize();
         self.password_form = PasswordForm::default();
         self.password_task = None;
@@ -1072,17 +1120,21 @@ impl State {
     /// Validates the typed fields, then re-seals the master and updates the vault on a worker.
     pub fn password_begin(&mut self) {
         let old = self.password_form.current.text.clone();
-        let new = self.password_form.new.text.clone();
+        let new = self.password_form.new.to_string();
         if old.is_empty() {
             self.password_form.error = Some("password.old_required");
             return;
         }
         if new.chars().count() < MIN_PASSWORD {
-            self.password_form.error = Some("password.short");
+            self.password_form.error = Some("password.failed");
             return;
         }
-        if new != self.password_form.confirm.text {
+        if new.as_str() != self.password_form.confirm.text.as_str() {
             self.password_form.error = Some("password.mismatch");
+            return;
+        }
+        if !self.password_form.saved {
+            self.password_form.error = Some("setup.err_ack");
             return;
         }
         let (Some(vault), Some(remote)) = (self.vault.clone(), self.remote.clone()) else {
@@ -1092,7 +1144,7 @@ impl State {
         let old = Zeroizing::new(old);
         let new = Zeroizing::new(new);
         self.password_form.current.text.zeroize();
-        self.password_form.new.text.zeroize();
+        self.password_form.new.zeroize();
         self.password_form.confirm.text.zeroize();
         self.password_form = PasswordForm::default();
         self.password_form.working = true;
@@ -1117,6 +1169,10 @@ impl State {
                 self.screen = Screen::AppSettings;
             }
             PasswordEvent::Failed(key) => {
+                // The worker dropped the candidate with the old form; the screen needs a fresh
+                // one so the user can try again without an empty field.
+                self.password_form = PasswordForm::default();
+                let _ = self.refresh_new_password();
                 self.password_form.error = Some(key);
             }
         }
@@ -1253,17 +1309,47 @@ impl State {
         self.ready = false;
         self.screen = Screen::Setup;
         if self.cf_account.is_empty() || self.cf_database.is_empty() {
+            self.ensure_generated_password();
             return;
         }
         let Some(vault) = self.vault.clone() else {
+            self.ensure_generated_password();
             return;
         };
         if !keys::is_configured(&*vault) {
+            self.ensure_generated_password();
             return;
         }
         self.ready = self.attach_remote();
         if self.ready {
             self.screen = Screen::List;
+        } else {
+            // The vault said it was configured but the client could not be built; the gate is
+            // still drawn, so it needs a value like any other unconfigured launch.
+            self.ensure_generated_password();
+        }
+    }
+
+    /// Prepares the generated password the setup gate draws. It runs only when the gate is really
+    /// about to be shown, and only once: regenerating later would invalidate a value the user has
+    /// already copied.
+    fn ensure_generated_password(&mut self) {
+        if self.setup.mode == SetupPassword::Generated && self.setup.password.is_empty() {
+            self.refresh_generated_password();
+        }
+    }
+
+    fn refresh_generated_password(&mut self) {
+        match keys::generate_password() {
+            Ok(password) => {
+                self.setup.password = password;
+                self.setup.confirm = TextEdit::new("");
+                self.setup.saved = false;
+            }
+            Err(_) => {
+                self.setup.password = Zeroizing::new(String::new());
+                self.setup.error = Some("setup.err_generate");
+            }
         }
     }
 
@@ -1340,11 +1426,35 @@ impl State {
     /// Back to the password step: either the user is re-reading it, or the database said the
     /// password does not open the master it already holds.
     pub fn setup_back(&mut self) {
-        if self.setup.working {
+        if self.setup.working || self.setup.mode == SetupPassword::Saved {
+            // A reconnect has no password step to return to: the vault copy is never drawn.
             return;
         }
         self.setup.step = SetupStep::Password;
         self.setup.error = None;
+    }
+
+    /// Chooses what the password step is for. A new database gets a generated password; an
+    /// existing one asks for the password already protecting its wallets. Switching modes drops
+    /// the candidate that belonged to the other mode.
+    pub fn set_setup_mode(&mut self, picked: usize) {
+        let mode = match picked {
+            1 => SetupPassword::Existing,
+            _ => SetupPassword::Generated,
+        };
+        if self.setup.mode == mode {
+            return;
+        }
+        self.setup.mode = mode;
+        self.setup.error = None;
+        self.setup.confirm = TextEdit::new("");
+        self.setup.existing = TextEdit::new("");
+        self.setup.saved = false;
+        match mode {
+            SetupPassword::Generated => self.refresh_generated_password(),
+            SetupPassword::Existing => self.setup.password.zeroize(),
+            SetupPassword::Saved => {}
+        }
     }
 
     /// The acknowledgement that the password has been written down. Required before the cloud
@@ -1361,18 +1471,28 @@ impl State {
     pub fn setup_next(&mut self) {
         match self.setup.step {
             SetupStep::Password => {
-                let password = self.setup.password.text.clone();
-                if password.chars().count() < MIN_PASSWORD {
-                    self.setup.error = Some("password.short");
-                    return;
-                }
-                if password != self.setup.confirm.text {
-                    self.setup.error = Some("password.mismatch");
-                    return;
-                }
-                if !self.setup.saved {
-                    self.setup.error = Some("setup.err_ack");
-                    return;
+                match self.setup.mode {
+                    SetupPassword::Generated => {
+                        if self.setup.password.chars().count() < MIN_PASSWORD {
+                            self.setup.error = Some("setup.err_generate");
+                            return;
+                        }
+                        if self.setup.password.as_str() != self.setup.confirm.text.as_str() {
+                            self.setup.error = Some("password.mismatch");
+                            return;
+                        }
+                        if !self.setup.saved {
+                            self.setup.error = Some("setup.err_ack");
+                            return;
+                        }
+                    }
+                    SetupPassword::Existing => {
+                        if self.setup.existing.text.chars().count() < MIN_PASSWORD {
+                            self.setup.error = Some("password.short");
+                            return;
+                        }
+                    }
+                    SetupPassword::Saved => {}
                 }
                 self.setup.error = None;
                 self.setup.step = SetupStep::Cloud;
@@ -1403,7 +1523,16 @@ impl State {
             self.setup.error = Some("create.vault_unavailable");
             return;
         };
-        let password = Zeroizing::new(self.setup.password.text.clone());
+        let create_master = self.setup.mode != SetupPassword::Existing;
+        let entered = match self.setup.mode {
+            SetupPassword::Existing => self.setup.existing.text.clone(),
+            _ => self.setup.password.to_string(),
+        };
+        if entered.chars().count() < MIN_PASSWORD {
+            self.setup.error = Some("password.short");
+            return;
+        }
+        let password = Zeroizing::new(entered);
         let token = Zeroizing::new(token);
         let database = self.cf_database.clone();
         // The token stays in the field: if the password turns out not to open this database, the
@@ -1413,7 +1542,14 @@ impl State {
         let (sender, receiver) = channel();
         std::thread::spawn(move || {
             let hint = (!database.is_empty()).then_some(database.as_str());
-            let event = match keys::establish(&*vault, token, &account, hint, &password) {
+            let event = match keys::establish(
+                &*vault,
+                token,
+                &account,
+                hint,
+                &password,
+                create_master,
+            ) {
                 Ok((_, account, database)) => SetupEvent::Done { account, database },
                 Err(error) => SetupEvent::Failed(cloud_failure(error)),
             };
@@ -1441,10 +1577,17 @@ impl State {
                     self.setup.show_account = true;
                 }
                 if key == "cloud.err_wrong_password" {
-                    // The database already has a master from another device: the password must
-                    // be the one used there, so send the user back to type it again.
+                    // The database already holds wallets from another device. The generated
+                    // candidate is not the password they were sealed with; drop it and ask for
+                    // the real one instead of leaving a value the user might save by mistake.
+                    self.setup.mode = SetupPassword::Existing;
                     self.setup.step = SetupStep::Password;
+                    self.setup.password.zeroize();
                     self.setup.confirm = TextEdit::new("");
+                    self.setup.existing = TextEdit::new("");
+                    self.setup.saved = false;
+                    self.setup.error = Some("setup.err_existing");
+                    return true;
                 }
                 self.setup.error = Some(key);
             }
@@ -1456,8 +1599,9 @@ impl State {
     /// each buffer is zeroized first; the token is the second-most valuable secret after the
     /// password.
     fn clear_setup(&mut self) {
-        self.setup.password.text.zeroize();
+        self.setup.password.zeroize();
         self.setup.confirm.text.zeroize();
+        self.setup.existing.text.zeroize();
         self.setup.token.text.zeroize();
         self.setup.account.text.zeroize();
         self.setup = SetupForm::default();
@@ -1470,6 +1614,7 @@ impl State {
     pub fn retry_cloud(&mut self) {
         if !self.ready {
             self.screen = Screen::Setup;
+            self.ensure_generated_password();
             return;
         }
         if matches!(
@@ -1481,9 +1626,10 @@ impl State {
             .and_then(|vault| crate::keys::saved_password(&**vault).ok())
         {
             self.setup = SetupForm::default();
-            self.setup.password = TextEdit::new(password.to_string());
-            self.setup.confirm = TextEdit::new(password.to_string());
-            self.setup.saved = true;
+            // The vault already holds this password: the token step is the only thing to ask
+            // for, and the value is never drawn again.
+            self.setup.mode = SetupPassword::Saved;
+            self.setup.password = password;
             self.setup.step = SetupStep::Cloud;
             // A reconnect shows the known account id: the replacement token may belong to
             // another Cloudflare account, and this is the only place to change it.
@@ -2613,14 +2759,63 @@ mod tests {
     fn a_password_change_needs_the_current_password_typed_first() {
         let mut state = unlocked_state();
         state.open_password_change();
-        state.password_form.new = TextEdit::new("a longer password");
-        state.password_form.confirm = TextEdit::new("a longer password");
+        state.password_form.confirm = TextEdit::new(state.password_form.new.to_string());
+        state.password_form.saved = true;
 
         state.password_begin();
         assert_eq!(state.password_form.error, Some("password.old_required"));
         assert!(
             state.password_task.is_none(),
             "nothing is sent without the current password"
+        );
+    }
+
+    #[test]
+    fn a_password_change_uses_the_generated_value_and_its_acknowledgement() {
+        let mut state = unlocked_state();
+        state.open_password_change();
+        let generated = state.password_form.new.to_string();
+        assert!(
+            generated.chars().filter(|c| *c != '-').count() >= 32,
+            "the change form starts from a generated password"
+        );
+
+        state.password_form.current = TextEdit::new("correct horse battery");
+        state.password_form.confirm = TextEdit::new("not the generated one");
+        state.password_form.saved = true;
+        state.password_begin();
+        assert_eq!(state.password_form.error, Some("password.mismatch"));
+        assert!(state.password_task.is_none());
+
+        state.password_form.confirm = TextEdit::new(generated);
+        state.password_form.saved = false;
+        state.password_begin();
+        assert_eq!(state.password_form.error, Some("setup.err_ack"));
+        assert!(state.password_task.is_none(), "saving it comes first");
+    }
+
+    #[test]
+    fn a_rejected_generated_password_switches_to_the_existing_database_mode() {
+        let mut state = unlocked_state();
+        state.setup.step = SetupStep::Cloud;
+        state.setup.mode = SetupPassword::Generated;
+        state.setup.password =
+            Zeroizing::new("K7QF-9XMR-2BVN-4WPD-8HJT-3CLS-6YRA-5GZE".into());
+
+        state.apply_setup_event(SetupEvent::Failed("cloud.err_wrong_password"));
+        assert_eq!(state.setup.mode, SetupPassword::Existing);
+        assert_eq!(state.setup.step, SetupStep::Password);
+        assert!(
+            state.setup.password.is_empty(),
+            "the generated candidate is dropped, never shown as if it opened this database"
+        );
+        assert_eq!(state.setup.error, Some("setup.err_existing"));
+
+        state.set_setup_mode(0);
+        assert_eq!(state.setup.mode, SetupPassword::Generated);
+        assert!(
+            !state.setup.password.is_empty(),
+            "switching back generates a fresh candidate"
         );
     }
 

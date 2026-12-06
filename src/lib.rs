@@ -113,6 +113,7 @@ const SCENES: &[(&str, fn(&mut State))] = &[
     ("lock-denied", scene_lock_denied),
     ("lock-password", scene_lock_password),
     ("setup-password", scene_setup_password),
+    ("setup-existing", scene_setup_existing),
     ("setup-cloud", scene_setup_cloud),
     ("setup-cloud-account", scene_setup_cloud_account),
     ("create-name", scene_create_name),
@@ -146,6 +147,7 @@ const SCENES: &[(&str, fn(&mut State))] = &[
     ("guide-hi", scene_guide_hi),
     ("setup-ru", scene_setup_ru),
     ("setup-hi", scene_setup_hi),
+    ("setup-hi-password", scene_setup_hi_password),
     ("zh-cn", scene_locale_zh_cn),
     ("ru", scene_locale_ru),
     ("hi", scene_locale_hi),
@@ -218,20 +220,34 @@ fn scene_create_name(s: &mut State) {
     s.create.name = TextEdit::new("Wallet");
 }
 
+/// A fixed value with the same shape as a generated password, so snapshots do not depend on the
+/// random source. It is not and never was a real wallet password.
+const SCENE_GENERATED_PASSWORD: &str = "K7QF-9XMR-2BVN-4WPD-8HJT-3CLS-6YRA-5GZE";
+
 fn scene_setup_password(s: &mut State) {
     s.is_scene = true;
     s.lock.stage = LockStage::Unlocked;
     s.ready = false;
     s.screen = Screen::Setup;
+    s.setup.mode = crate::app::SetupPassword::Generated;
     s.setup.step = crate::app::SetupStep::Password;
-    s.setup.password = TextEdit::new("correct horse battery");
+    s.setup.password = Zeroizing::new(SCENE_GENERATED_PASSWORD.into());
+    s.setup.confirm = TextEdit::new("");
+    s.setup.saved = false;
+}
+
+fn scene_setup_existing(s: &mut State) {
+    scene_setup_password(s);
+    s.setup.mode = crate::app::SetupPassword::Existing;
+    s.setup.password = Zeroizing::new(String::new());
+    s.setup.existing = TextEdit::new("correct horse battery");
 }
 
 fn scene_setup_cloud(s: &mut State) {
     scene_setup_password(s);
     s.setup.step = crate::app::SetupStep::Cloud;
     s.setup.saved = true;
-    s.setup.confirm = TextEdit::new("correct horse battery");
+    s.setup.confirm = TextEdit::new(SCENE_GENERATED_PASSWORD);
     s.setup.token = TextEdit::new("cf-token-placeholder");
 }
 
@@ -455,9 +471,11 @@ fn scene_guide_hi(s: &mut State) {
 fn scene_password_change(s: &mut State) {
     scene_wallets(s);
     s.open_password_change();
+    // `open_password_change` generates a real value; the snapshot uses the fixed shape instead.
     s.password_form.current = TextEdit::new("correct horse battery");
-    s.password_form.new = TextEdit::new("a longer password");
-    s.password_form.confirm = TextEdit::new("a longer password");
+    s.password_form.new = Zeroizing::new(SCENE_GENERATED_PASSWORD.into());
+    s.password_form.confirm = TextEdit::new(SCENE_GENERATED_PASSWORD);
+    s.password_form.saved = true;
 }
 
 fn scene_setup_ru(s: &mut State) {
@@ -472,6 +490,13 @@ fn scene_setup_hi(s: &mut State) {
     i18n::set_locale(locale);
     s.locale = locale;
     scene_setup_cloud(s);
+}
+
+fn scene_setup_hi_password(s: &mut State) {
+    let locale = i18n::index_of("hi").unwrap();
+    i18n::set_locale(locale);
+    s.locale = locale;
+    scene_setup_password(s);
 }
 
 fn scene_locale_zh_cn(s: &mut State) {
@@ -1563,9 +1588,14 @@ mod tests {
         install_key(&mut state, &address, [0x33u8; 32]);
         state.open_password_change();
         let mut rt = rt(state);
+        let new_password = rt.state.password_form.new.to_string();
+        assert!(
+            new_password.chars().filter(|c| *c != '-').count() >= 32,
+            "the change screen starts from a generated password"
+        );
         rt.state.password_form.current = TextEdit::new(TEST_APP_PASSWORD);
-        rt.state.password_form.new = TextEdit::new("a longer password");
-        rt.state.password_form.confirm = TextEdit::new("a longer password");
+        rt.state.password_form.confirm = TextEdit::new(new_password.clone());
+        rt.state.password_form.saved = true;
         settle(&mut rt);
         assert!(
             rt.presented("password/current").is_some(),
@@ -1582,8 +1612,8 @@ mod tests {
         let cloud = rt.state.remote.as_ref().expect("a test cloud");
         assert_eq!(
             &*crate::keys::saved_password(&**vault).unwrap(),
-            "a longer password",
-            "the vault holds the new password"
+            new_password.as_str(),
+            "the vault holds the generated new password"
         );
         assert!(
             crate::keys::master(&**vault, &**cloud).is_ok(),
@@ -1873,8 +1903,18 @@ mod tests {
             "the account id is carried over, not retyped"
         );
         assert_eq!(
-            rt.state.setup.password.text, TEST_APP_PASSWORD,
+            rt.state.setup.password.as_str(),
+            TEST_APP_PASSWORD,
             "the vault password carries over, so the gate does not ask for it again"
+        );
+        assert_eq!(
+            rt.state.setup.mode,
+            crate::app::SetupPassword::Saved,
+            "the carried password is never drawn again"
+        );
+        assert!(
+            rt.presented("setup/back").is_none(),
+            "a reconnect has no password step to go back to"
         );
     }
 
@@ -1928,9 +1968,17 @@ mod tests {
         state.ready = false;
         state.screen = Screen::Setup;
         let mut rt = rt(state);
-        rt.state.setup.password = TextEdit::new(TEST_APP_PASSWORD);
+        rt.state.setup.password = Zeroizing::new(TEST_APP_PASSWORD.into());
         rt.state.setup.confirm = TextEdit::new(TEST_APP_PASSWORD);
         settle(&mut rt);
+        assert!(
+            rt.presented("setup/password/copy").is_some(),
+            "the generated value can be copied without a password field"
+        );
+        assert!(
+            rt.presented("setup/password-confirm").is_some(),
+            "the value must be pasted back before the next step"
+        );
 
         tap(&mut rt, "setup/next");
         assert_eq!(rt.state.setup.step, SetupStep::Password);

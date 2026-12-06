@@ -273,17 +273,24 @@ right.
   key must never change: every sealed record in every install is bound to it, and
   `pepper::tests::the_assembled_key_never_changes` pins it. There is no file fallback: a target
   without a vault returns `VaultError::Unavailable`
-  and the setup gate stays shut. The password is asked once at setup and then read from the vault;
+  and the setup gate stays shut. The setup gate **generates** the password instead of asking the
+  user to invent one: 32 characters from an unambiguous alphabet, written in eight groups of four,
+  shown once with a secret copy (`Tx::copy_secret`, never a plain copy) and confirmed by pasting
+  it back. The user must acknowledge saving it outside the device. It is then read from the vault;
   the raw key exists only inside a `Zeroizing` buffer for one signature, QR or backup.
   `BackupForm.secret` is a `Zeroizing<String>` cleared by every route out of the screen.
-  Forgetting the password is permanent: there is no reset, which is why setup requires an explicit
-  "I saved it" acknowledgement before it will continue. The setup warning names the consequence:
-  the password is the only way to decrypt the private keys, losing it makes them unusable, and an
-  unbacked-up key means the funds are gone. The app never shows the saved password
-  back to the screen. Changing it requires the current one (checked against the cloud master, not
-  the vault) and re-seals that one record: no wallet key is downloaded, re-encrypted or
-  re-uploaded, because every wallet key is sealed by the master and the master does not change.
-  Backups already made keep the old password.
+  Forgetting the password is permanent: there is no reset, which is why setup requires the copy,
+  the paste and the explicit acknowledgement before it will continue. The setup warning names the
+  consequence: the password is the only way to decrypt the private keys, losing it makes them
+  unusable, and an unbacked-up key means the funds are gone. The app never shows the saved
+  password back to the screen; only the freshly generated value is drawn, on the screen that
+  creates it. A second device joining an existing database selects "Use existing" and types the
+  password already protecting it: `keys::bind_existing` verifies the master and must never create
+  one, or every row sealed under the old master would become unreadable. Changing the password
+  requires the current one (checked against the cloud master, not the vault), generates the
+  replacement with the same copy/paste/acknowledge ritual, and re-seals that one record: no wallet
+  key is downloaded, re-encrypted or re-uploaded, because every wallet key is sealed by the master
+  and the master does not change. Backups already made keep the old password.
 - **The QR is the raw key; the backup is a standard keystore.** Once the vault has opened the row,
   the QR contains `0x` + 64 hex and any EVM wallet can import it, so the screen must warn that
   anyone who sees it controls the wallet. The file path writes a standard Ethereum keystore v3 JSON
@@ -618,6 +625,12 @@ Checked against `5df9b6d` (2026-12-05); re-verify with **Finding Rune answers** 
   input it queues, up to four follow-up rounds), so a handler's write is in the same frame's view.
   A `live_only` handler runs no follow-up poll; call `Tx::request_poll()` if the view reads the
   change. (`crates/rune/src/runtime.rs`, `crates/rune/src/el/tx.rs`)
+- **`Tx::copy_secret(text, hold)` is the copy for a generated secret.** It marks the write as
+  secret where the platform can (Windows clipboard-history flags, the macOS/iOS local-only
+  pasteboard with an expiry, Linux `x-kde-passwordManagerHint`, Android's sensitive flag), clears
+  it after `hold` if the clipboard still holds it, and returns a `SecretCopy` handle;
+  `Tx::clear_secret_clipboard()` wipes it on lock or close. A plain `Tx::copy` leaves the value in
+  history and sync. (`crates/rune/src/clipboard/tx.rs`, `crates/rune/src/clipboard/windows.rs`)
 - **Scaling does not clip.** `El::live_scale` paints past the element's box; clip the unscaled
   parent with `.clip_soft(r)` or `.clip_rounded(r)`. (`crates/rune/src/el.rs`,
   `crates/rune/src/el/visuals/paint.rs`)

@@ -36,6 +36,18 @@ use crate::store;
 /// above a four-digit PIN.
 pub const MIN_PASSWORD: usize = 8;
 
+/// Characters a generated password is drawn from: the alphanumerics a person can read back
+/// without confusing one for another. `0`, `O`, `1`, `I` and `l` are gone; lowercase `o` stays,
+/// and with the digit gone it is unambiguous. The count is not a power of two, so
+/// [`generate_password`] rejects the biased tail instead of folding it in.
+const PASSWORD_ALPHABET: &[u8] =
+    b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+/// 32 random characters, written in eight groups of four. At log2(57) ≈ 5.83 bits per character
+/// that is about 186 bits: far beyond what an offline attack on the Argon2id master record can
+/// reach, and still short enough to copy or write down by hand.
+const PASSWORD_CHARS: usize = 32;
+const PASSWORD_GROUP: usize = 4;
+
 /// Why a key operation could not finish.
 #[derive(Debug, PartialEq, Eq)]
 pub enum KeyError {
@@ -137,6 +149,36 @@ pub fn master_with(
     seal::open_master(&record, password).map_err(Into::into)
 }
 
+/// A fresh app password. The setup gate shows it once, the user copies it somewhere outside this
+/// device, and the vault keeps the copy this device needs. It is never derived from something a
+/// person has to remember.
+pub fn generate_password() -> Result<Zeroizing<String>, KeyError> {
+    let groups = PASSWORD_CHARS / PASSWORD_GROUP;
+    let mut out = String::with_capacity(PASSWORD_CHARS + groups - 1);
+    let mut drawn = 0usize;
+    // 228 is the largest multiple of the alphabet below 256; the tail is dropped so the modulo
+    // cannot favour the first letters. A full batch is all but certain to finish 32 characters.
+    let limit = 256 - (256 % PASSWORD_ALPHABET.len());
+    while drawn < PASSWORD_CHARS {
+        let mut batch = [0u8; 64];
+        getrandom::getrandom(&mut batch).map_err(|_| KeyError::Key)?;
+        for byte in batch {
+            if drawn == PASSWORD_CHARS {
+                break;
+            }
+            if (byte as usize) >= limit {
+                continue;
+            }
+            if drawn > 0 && drawn % PASSWORD_GROUP == 0 {
+                out.push('-');
+            }
+            out.push(PASSWORD_ALPHABET[byte as usize % PASSWORD_ALPHABET.len()] as char);
+            drawn += 1;
+        }
+    }
+    Ok(Zeroizing::new(out))
+}
+
 /// Verifies the password against the database's master, creating the master when the database
 /// has never been set up. The password is saved only after it has been proved right, so a typo
 /// on a second device cannot lock the vault to a wrong password.
@@ -156,15 +198,35 @@ pub fn bind(vault: &dyn Vault, remote: &dyn Remote, password: &str) -> Result<()
     save_password(vault, password)
 }
 
+/// Verifies a password against a master that already exists, and never creates one. The setup
+/// gate's "existing database" mode uses it: a typed password must not become a new master over a
+/// database that already holds wallets, because every one of those rows is sealed under the
+/// master that is there now.
+pub fn bind_existing(
+    vault: &dyn Vault,
+    remote: &dyn Remote,
+    password: &str,
+) -> Result<(), KeyError> {
+    if password.chars().count() < MIN_PASSWORD {
+        return Err(KeyError::Key);
+    }
+    drop(master_with(remote, password)?);
+    save_password(vault, password)
+}
+
 /// Connects to Cloudflare, finds or creates the database, proves the password and stores both
 /// secrets in the system vault. This is the whole setup worker. An empty `account` is resolved
 /// from the token when Cloudflare will name the token's one account.
+///
+/// `create_master` is false when the user says the database already exists: the password is then
+/// checked against the master that is there and a missing master is an error, never a new one.
 pub fn establish(
     vault: &dyn Vault,
     token: Zeroizing<String>,
     account: &str,
     database: Option<&str>,
     password: &str,
+    create_master: bool,
 ) -> Result<(Arc<dyn Remote>, String, String), KeyError> {
     if token.trim().is_empty() {
         return Err(KeyError::Key);
@@ -174,7 +236,11 @@ pub fn establish(
         given => given.to_string(),
     };
     let (client, database) = remote::discover(token.clone(), &account, database)?;
-    bind(vault, &client, password)?;
+    if create_master {
+        bind(vault, &client, password)?;
+    } else {
+        bind_existing(vault, &client, password)?;
+    }
     let record = pepper::seal(keystore::TOKEN_ACCOUNT, token.as_bytes())?;
     vault.store(keystore::TOKEN_ACCOUNT, &record)?;
     debug_assert_eq!(client.database(), database);
@@ -310,6 +376,53 @@ mod tests {
         assert!(saved_password(&*other).is_err(), "nothing was saved");
         bind(&*other, &*cloud, PASSWORD).unwrap();
         assert_eq!(*saved_password(&*other).unwrap(), PASSWORD);
+    }
+
+    #[test]
+    fn a_generated_password_is_32_characters_in_groups() {
+        let password = generate_password().expect("random");
+        let other = generate_password().expect("random");
+        assert_ne!(password.as_str(), other.as_str());
+        assert_eq!(
+            password.chars().filter(|c| *c != '-').count(),
+            PASSWORD_CHARS
+        );
+        assert_eq!(
+            password.len(),
+            PASSWORD_CHARS + PASSWORD_CHARS / PASSWORD_GROUP - 1
+        );
+        for (i, c) in password.chars().enumerate() {
+            if i % (PASSWORD_GROUP + 1) == PASSWORD_GROUP {
+                assert_eq!(c, '-', "a separator every {PASSWORD_GROUP} characters");
+            } else {
+                assert!(
+                    PASSWORD_ALPHABET.contains(&(c as u8)),
+                    "`{c}` is outside the readable alphabet"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_existing_database_is_never_given_a_new_master() {
+        let vault = keystore::memory();
+        let cloud = crate::remote::memory();
+        assert_eq!(
+            bind_existing(&*vault, &*cloud, PASSWORD),
+            Err(KeyError::NoMaster),
+            "a typed password must never become a new master here"
+        );
+        assert!(cloud.master().unwrap().is_none());
+        assert!(saved_password(&*vault).is_err());
+
+        bind(&*vault, &*cloud, PASSWORD).unwrap();
+        let other = keystore::memory();
+        bind_existing(&*other, &*cloud, PASSWORD).unwrap();
+        assert_eq!(*saved_password(&*other).unwrap(), PASSWORD);
+        assert_eq!(
+            bind_existing(&*other, &*cloud, "another long password"),
+            Err(KeyError::WrongPassword)
+        );
     }
 
     #[test]
