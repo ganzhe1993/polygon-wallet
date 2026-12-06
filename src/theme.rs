@@ -125,6 +125,9 @@ pub mod metrics {
     pub const TITLEBAR_H: f32 = 36.0;
     /// Default height of the bottom menu, the starting point of the app settings slider.
     pub const MENU_H: f32 = 70.0;
+    /// The bottom menu's icon. The buttons carry no caption, so the glyph alone shows the tap
+    /// target and is sized to the bar rather than to a line of text.
+    pub const MENU_ICON: f32 = 28.0;
 }
 
 /// The brand gradient used by the balance card and the primary button's sheen.

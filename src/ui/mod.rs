@@ -199,10 +199,9 @@ pub fn bottom_menu(s: &State, t: &AppTheme) -> El {
         .center_y()
         .fill(t.surface)
         .child(menu_button(
-            t,
             "menu/wallet",
             icons::wallet(
-                21.0,
+                metrics::MENU_ICON,
                 if menu == Menu::Wallet {
                     t.brand
                 } else {
@@ -216,10 +215,9 @@ pub fn bottom_menu(s: &State, t: &AppTheme) -> El {
             |s: &mut State, tx: &mut rune::Tx| s.press_menu(Menu::Wallet, tx),
         ))
         .child(menu_button(
-            t,
             "menu/settings",
             icons::settings(
-                21.0,
+                metrics::MENU_ICON,
                 if menu == Menu::Settings {
                     t.brand
                 } else {
@@ -235,7 +233,6 @@ pub fn bottom_menu(s: &State, t: &AppTheme) -> El {
 }
 
 fn menu_button<F>(
-    t: &AppTheme,
     key: &str,
     icon: El,
     label: impl Into<String>,
@@ -247,25 +244,23 @@ fn menu_button<F>(
 where
     F: Fn(&mut State, &mut rune::Tx) + 'static,
 {
-    let label = label.into();
-    let color = if active { t.brand } else { t.faint };
+    // Icon only: the label stays on the control for readers and automation, but the bar
+    // shows no caption under the glyph.
     col()
         .key(key)
         .role("tab")
-        .label(label.clone())
+        .label(label.into())
         .checked(active)
         .focusable(true)
         .grow(1.0)
         .min_w(0.0)
         .h(height)
-        .gap(4.0)
         .center()
         .radius(14.0)
         .offset(0.0, offset)
         .motion(motion::SNAPPY)
         .on_press_tx(on)
         .child(icon)
-        .child(text(label).font(CAPTION).color(color).truncate())
 }
 
 /// A scrollable body: grows into the space under the header and keeps the safe-area padding.
