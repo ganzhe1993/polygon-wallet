@@ -422,12 +422,21 @@ impl Default for HistoryState {
     }
 }
 
-/// What the signing/broadcast worker reports back to `tick`.
+/// What the signing/broadcast worker reports back to `tick`. The receipt is not part of it:
+/// once `Sent(hash)` lands, `State::start_receipt_check` owns the wait, so navigating away
+/// from the Sent screen cannot lose the chain's answer.
 pub enum SendEvent {
     Phase(SignPhase),
     Sent(String),
-    Receipt(bool),
     Failed(SendFailure),
+}
+
+/// One read-only receipt check in flight for a locally recorded pending transfer. The explorer
+/// has no say in it: the chain answers for a hash this device broadcast, which is the only path
+/// that resolves a native POL transfer when Blockscout cannot list it.
+struct ReceiptCheck {
+    hash: String,
+    result: Receiver<Option<bool>>,
 }
 
 /// What the setup gate's worker reports: the database id it found or created.
@@ -611,6 +620,8 @@ pub struct State {
     pub sync_failed: bool,
     /// A send worker in flight.
     send_task: Option<Receiver<SendEvent>>,
+    /// Read-only receipt checks for locally recorded pending transfers, one per hash.
+    receipt_checks: Vec<ReceiptCheck>,
     /// A create worker (key generation + sealing) in flight.
     create_task: Option<Receiver<CreateEvent>>,
     /// A key reveal or file write in flight.
@@ -737,6 +748,7 @@ impl State {
             syncing: false,
             sync_failed: false,
             send_task: None,
+            receipt_checks: Vec::new(),
             create_task: None,
             backup_task: None,
             password_task: None,
@@ -1702,6 +1714,12 @@ impl State {
     /// Opens the transaction detail dialog. It is an overlay, not a screen: the row can be on
     /// the home preview or in the paginated history and the page underneath stays where it was.
     pub fn open_tx_detail(&mut self, transfer: Transfer) {
+        // The dialog is a snapshot, so a pending row has to ask the chain when it is opened.
+        // Otherwise the status could only change on some later refresh, long after the funds
+        // actually moved.
+        if transfer.confirmed.is_none() && !self.is_scene {
+            self.start_receipt_check(&transfer.hash);
+        }
         self.tx_detail = Some(transfer);
     }
 
@@ -2066,41 +2084,64 @@ impl State {
         self.send.confirmed = None;
     }
 
-    /// Whether a receipt poll is already in flight, so the "Check status" action can stay quiet.
+    /// Whether a receipt check for the current send is already in flight, so the "Check status"
+    /// action can stay quiet while it runs.
     pub fn send_checking(&self) -> bool {
-        self.send_task.is_some()
+        self.receipt_checks
+            .iter()
+            .any(|check| check.hash.eq_ignore_ascii_case(&self.send.hash))
     }
 
-    /// Asks the chain for a receipt again after the send worker's bounded poll gave up. The
-    /// transaction hash is real, so this only reads; it never re-signs or re-broadcasts.
+    /// Starts one bounded, read-only receipt check for `hash`. It is the chain's own answer, so
+    /// it works for a transfer this device broadcast even when the explorer cannot list it (a
+    /// native POL transfer has no RPC-log fallback). The check gives up quietly: the hash is
+    /// real, so the row stays pending and the next refresh or dialog open asks again.
+    fn start_receipt_check(&mut self, hash: &str) {
+        if hash.is_empty() {
+            return;
+        }
+        if self
+            .receipt_checks
+            .iter()
+            .any(|check| check.hash.eq_ignore_ascii_case(hash))
+        {
+            return;
+        }
+        let hash = hash.to_string();
+        let polled = hash.clone();
+        let chain = self.chain.clone();
+        let (sender, result) = channel();
+        std::thread::spawn(move || {
+            let mut answered = None;
+            for _ in 0..20 {
+                match chain.receipt(&polled) {
+                    Ok(Some(receipt)) => {
+                        answered = Some(receipt.success);
+                        break;
+                    }
+                    // Not mined yet, or the endpoint did not answer: a transaction is mined
+                    // once, so polling only has to end with an answer or a quiet timeout.
+                    _ => std::thread::sleep(Duration::from_secs(3)),
+                }
+            }
+            let _ = sender.send(answered);
+        });
+        self.receipt_checks.push(ReceiptCheck { hash, result });
+    }
+
+    /// Asks the chain for a receipt again after the check's bound gave up. The transaction hash
+    /// is real, so this only reads; it never re-signs or re-broadcasts.
     pub fn check_receipt(&mut self) {
-        if self.send.stage != SendStage::Sent
+        // A scene draws a placeholder hash; it must not reach for the network.
+        if self.is_scene
+            || self.send.stage != SendStage::Sent
             || self.send.confirmed.is_some()
-            || self.send_task.is_some()
+            || self.send.hash.is_empty()
         {
             return;
         }
         let hash = self.send.hash.clone();
-        if hash.is_empty() {
-            return;
-        }
-        let chain = self.chain.clone();
-        let (sender, receiver) = channel();
-        std::thread::spawn(move || {
-            for _ in 0..20 {
-                match chain.receipt(&hash) {
-                    Ok(Some(receipt)) => {
-                        let _ = sender.send(SendEvent::Receipt(receipt.success));
-                        if !receipt.success {
-                            let _ = sender.send(SendEvent::Failed(SendFailure::Reverted));
-                        }
-                        return;
-                    }
-                    _ => std::thread::sleep(Duration::from_secs(3)),
-                }
-            }
-        });
-        self.send_task = Some(receiver);
+        self.start_receipt_check(&hash);
     }
 
     fn apply_send_event(&mut self, event: SendEvent) -> bool {
@@ -2138,36 +2179,10 @@ impl State {
                 if let Some(address) = address {
                     self.save_wallet_soon(&address);
                 }
-                true
-            }
-            SendEvent::Receipt(success) => {
-                self.send.confirmed = Some(success);
+                // The receipt wait belongs to the state, not to the Sent screen: leaving the
+                // page must not leave this row pending forever.
                 let hash = self.send.hash.clone();
-                if success {
-                    // The row inserted at broadcast was pending. The receipt is the chain's
-                    // answer, so mark it confirmed before the explorer indexes the transfer.
-                    if let Some(wallet) = self.wallet_mut() {
-                        if let Some(transfer) = wallet
-                            .transfers
-                            .iter_mut()
-                            .find(|transfer| transfer.hash.eq_ignore_ascii_case(&hash))
-                        {
-                            transfer.confirmed = Some(true);
-                        }
-                    }
-                } else {
-                    // The optimistic row added at broadcast is wrong for a reverted transfer:
-                    // Polygon kept the fee but moved no value, so it is not activity.
-                    if let Some(wallet) = self.wallet_mut() {
-                        wallet
-                            .transfers
-                            .retain(|transfer| !transfer.hash.eq_ignore_ascii_case(&hash));
-                    }
-                }
-                let address = self.wallet().map(|wallet| wallet.address.clone());
-                if let Some(address) = address {
-                    self.save_wallet_soon(&address);
-                }
+                self.start_receipt_check(&hash);
                 true
             }
             SendEvent::Failed(failure) => {
@@ -2175,6 +2190,57 @@ impl State {
                 true
             }
         }
+    }
+
+    /// Applies the chain's answer for one hash. The send form only hears about it while it still
+    /// shows that transfer; the stored row and an open detail dialog always do.
+    pub(crate) fn apply_receipt(&mut self, hash: &str, success: bool) -> bool {
+        let mut changed = false;
+        if self.send.stage == SendStage::Sent && self.send.hash.eq_ignore_ascii_case(hash) {
+            self.send.confirmed = Some(success);
+            if !success {
+                // Polygon kept the fee but moved no value. The reverted screen is the answer;
+                // the optimistic row is removed below.
+                self.send.stage = SendStage::Failed(SendFailure::Reverted);
+            }
+            changed = true;
+        }
+        if let Some(detail) = self.tx_detail.as_mut() {
+            if detail.hash.eq_ignore_ascii_case(hash) && detail.confirmed != Some(success) {
+                detail.confirmed = Some(success);
+                changed = true;
+            }
+        }
+        let mut settled = false;
+        if let Some(wallet) = self.wallet_mut() {
+            if success {
+                if let Some(transfer) = wallet
+                    .transfers
+                    .iter_mut()
+                    .find(|transfer| transfer.hash.eq_ignore_ascii_case(hash))
+                {
+                    if transfer.confirmed != Some(true) {
+                        transfer.confirmed = Some(true);
+                        settled = true;
+                    }
+                }
+            } else {
+                // A reverted transfer moved nothing, so it is not activity.
+                let before = wallet.transfers.len();
+                wallet
+                    .transfers
+                    .retain(|transfer| !transfer.hash.eq_ignore_ascii_case(hash));
+                settled = wallet.transfers.len() != before;
+            }
+        }
+        if settled {
+            let address = self.wallet().map(|wallet| wallet.address.clone());
+            if let Some(address) = address {
+                self.save_wallet_soon(&address);
+            }
+            changed = true;
+        }
+        changed
     }
 
     // ---------------------------------------------------------- wallet details
@@ -2377,6 +2443,19 @@ impl State {
         let Some(wallet) = self.wallet() else { return };
         let address = wallet.address.clone();
         let chain = self.chain.clone();
+        // Rows this device broadcast may still be pending. The explorer is not the only way to
+        // settle them: ask the chain for their receipts as well. A handful is enough here; the
+        // detail dialog checks whichever row the user actually opens.
+        let pending: Vec<String> = wallet
+            .transfers
+            .iter()
+            .filter(|transfer| transfer.confirmed.is_none())
+            .take(4)
+            .map(|transfer| transfer.hash.clone())
+            .collect();
+        for hash in pending {
+            self.start_receipt_check(&hash);
+        }
         let (sender, receiver) = channel();
         std::thread::spawn(move || {
             let snapshot = chain.snapshot(&address);
@@ -2648,7 +2727,7 @@ impl State {
             self.show_toast("toast.cloud_failed", clock);
             changed = true;
         }
-        // Send worker: drain every queued event, then keep waking while a receipt is pending.
+        // Send worker: drain every queued event, then keep waking while it is still signing.
         let mut events = Vec::new();
         let mut send_connected = true;
         if let Some(receiver) = &self.send_task {
@@ -2669,10 +2748,29 @@ impl State {
         if !send_connected {
             self.send_task = None;
         }
-        if self.send_task.is_some()
-            && (self.send.stage == SendStage::Signing
-                || (self.send.stage == SendStage::Sent && self.send.confirmed.is_none()))
-        {
+        if self.send_task.is_some() && self.send.stage == SendStage::Signing {
+            tx.wake_at(clock + 0.25);
+        }
+
+        // Receipt checks: the chain's own answer for a row this device broadcast. This is what
+        // resolves a native POL transfer when the explorer cannot list it, so a mined transfer
+        // cannot stay "pending" just because its hash never came back from Blockscout.
+        let mut receipts = Vec::new();
+        let mut still_checking = Vec::new();
+        for check in self.receipt_checks.drain(..) {
+            match check.result.try_recv() {
+                Ok(result) => receipts.push((check.hash, result)),
+                Err(TryRecvError::Empty) => still_checking.push(check),
+                Err(TryRecvError::Disconnected) => receipts.push((check.hash, None)),
+            }
+        }
+        self.receipt_checks = still_checking;
+        for (hash, result) in receipts {
+            if let Some(success) = result {
+                changed |= self.apply_receipt(&hash, success);
+            }
+        }
+        if !self.receipt_checks.is_empty() {
             tx.wake_at(clock + 0.25);
         }
 
@@ -2899,23 +2997,9 @@ fn run_send(job: SendJob, sender: std::sync::mpsc::Sender<SendEvent>) {
             return;
         }
     };
-    let _ = sender.send(SendEvent::Sent(hash.clone()));
-
-    // A bounded wait for the receipt. A timeout leaves the transaction in the `Sent` state with
-    // `confirmed == None`: the hash is real, so the screen must not offer a blind retry.
-    for _ in 0..20 {
-        match job.chain.receipt(&hash) {
-            Ok(Some(receipt)) => {
-                let _ = sender.send(SendEvent::Receipt(receipt.success));
-                if !receipt.success {
-                    let _ = sender.send(SendEvent::Failed(SendFailure::Reverted));
-                }
-                return;
-            }
-            Ok(None) => std::thread::sleep(Duration::from_secs(3)),
-            Err(_) => std::thread::sleep(Duration::from_secs(3)),
-        }
-    }
+    let _ = sender.send(SendEvent::Sent(hash));
+    // The receipt wait is `State::start_receipt_check`, started when `Sent` lands: it outlives
+    // this worker and this screen, so navigating away cannot lose the chain's answer.
 }
 
 #[cfg(test)]

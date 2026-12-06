@@ -635,11 +635,15 @@ mod tests {
         state.remote = Some(cloud);
     }
 
-    /// Steps frames until the send worker leaves the signing stage (Argon2id is slow in a
-    /// debug build, so a fixed number of frames is not enough).
+    /// Steps frames until the send worker leaves the signing stage and any receipt check it
+    /// started has answered (Argon2id is slow in a debug build, so a fixed number of frames is
+    /// not enough).
     fn wait_send(rt: &mut Runtime<State>) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
-        while rt.state.send.stage == SendStage::Signing && std::time::Instant::now() < deadline {
+        while std::time::Instant::now() < deadline {
+            if rt.state.send.stage != SendStage::Signing && !rt.state.send_checking() {
+                break;
+            }
             rt.frame(1.0 / 60.0);
         }
         rt.settle_all();
@@ -1567,6 +1571,64 @@ mod tests {
             rt.presented("send/check").is_none(),
             "a confirmed send hides the recheck"
         );
+    }
+
+    /// A locally recorded pending transfer is settled by the chain, not by the explorer: opening
+    /// its detail dialog asks for the receipt and updates both the stored row and the open dialog.
+    #[test]
+    fn opening_a_pending_transfer_checks_its_receipt() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        state.selected = Some(0);
+        let hash = "0x4444444444444444444444444444444444444444444444444444444444444444";
+        state.wallet_mut().unwrap().transfers.push(model::Transfer {
+            hash: hash.into(),
+            counterparty: State::TEST_RECIPIENT.into(),
+            asset: Asset::Pol,
+            amount: 1,
+            at: model::now_ms(),
+            incoming: false,
+            confirmed: None,
+        });
+        let mut rt = rt(state);
+        let transfer = rt.state.wallet().unwrap().transfers[0].clone();
+        rt.state.open_tx_detail(transfer);
+        settle(&mut rt);
+        advance(&mut rt, 0.5);
+        assert_eq!(
+            rt.state.tx_detail.as_ref().map(|transfer| transfer.confirmed),
+            Some(Some(true)),
+            "the open dialog takes the chain's answer"
+        );
+        assert_eq!(
+            rt.state.wallet().unwrap().transfers[0].confirmed,
+            Some(true),
+            "the stored row is settled too"
+        );
+    }
+
+    /// The receipt is applied by hash even after the send form is gone, which is the state a
+    /// "Back home" or a relaunch leaves behind.
+    #[test]
+    fn a_receipt_marks_the_row_without_the_send_form() {
+        let _locale = i18n::test_guard();
+        let mut state = State::with_fixtures();
+        state.selected = Some(0);
+        // The row is the only thing left of that send; no receipt write should be attempted.
+        state.is_scene = true;
+        let hash = "0x5555555555555555555555555555555555555555555555555555555555555555";
+        state.wallet_mut().unwrap().transfers.push(model::Transfer {
+            hash: hash.into(),
+            counterparty: State::TEST_RECIPIENT.into(),
+            asset: Asset::Pol,
+            amount: 1,
+            at: model::now_ms(),
+            incoming: false,
+            confirmed: None,
+        });
+        assert_eq!(state.send.stage, SendStage::Compose);
+        assert!(state.apply_receipt(hash, true));
+        assert_eq!(state.wallet().unwrap().transfers[0].confirmed, Some(true));
     }
 
     /// A review-stage token send whose POL balance covers the estimated gas but not the fixed
