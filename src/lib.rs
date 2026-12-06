@@ -1040,6 +1040,67 @@ mod tests {
     }
 
     #[test]
+    fn the_wallet_list_scrolls_up_to_the_bottom_menu() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_list_many(&mut rt.state);
+        // Enough rows to overflow the phone's list viewport.
+        let template = rt.state.wallets[0].clone();
+        for index in 4..14 {
+            let mut wallet = template.clone();
+            wallet.address = format!("0x{index:040x}");
+            wallet.name = format!("Wallet {index}");
+            wallet.order = index as i64;
+            rt.state.wallets.push(wallet);
+        }
+        settle(&mut rt);
+
+        let menu = rt.presented("menu").expect("the bottom menu").0;
+        let last = format!("wallet/{}", rt.state.wallets.last().unwrap().address);
+
+        // The scrolling viewport reaches the menu: a row that scrolls past its edge is clipped
+        // by the menu itself, not by an empty strip of background above it.
+        rt.wheel(model::PHONE_W / 2.0, 420.0, -4000.0);
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        rt.settle_all();
+        rt.frame(0.0);
+        let results = rt.presented("list/results").expect("the browsing list").0;
+        assert!(
+            (results[1] + results[3] - menu[1]).abs() < 0.5,
+            "the browsing list ends at the menu: {results:?} vs {menu:?}"
+        );
+        // Its trailing inset lives inside the scrolled content, so the last row stops above the
+        // menu instead of running under it.
+        let card = rt.presented(&last).expect("the last card").0;
+        assert!(
+            card[1] + card[3] <= menu[1] - 20.0,
+            "the last card keeps its bottom inset above the menu: {card:?} vs {menu:?}"
+        );
+
+        // Reorder mode scrolls the same viewport, not a list-owned one that would stop short.
+        tap(&mut rt, "list/edit");
+        settle(&mut rt);
+        rt.wheel(model::PHONE_W / 2.0, 420.0, -4000.0);
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        rt.settle_all();
+        rt.frame(0.0);
+        let scroll = rt.presented("list/scroll").expect("the reorder viewport").0;
+        assert!(
+            (scroll[1] + scroll[3] - menu[1]).abs() < 0.5,
+            "the reorder list ends at the menu: {scroll:?} vs {menu:?}"
+        );
+        let card = rt.presented(&last).expect("the last card").0;
+        assert!(
+            card[1] + card[3] <= menu[1] - 20.0,
+            "the last reorder row keeps its bottom inset above the menu: {card:?} vs {menu:?}"
+        );
+    }
+
+    #[test]
     fn the_reorder_controls_stay_hidden_until_the_edit_button() {
         let _locale = i18n::test_guard();
         let mut rt = rt(State::with_fixtures());

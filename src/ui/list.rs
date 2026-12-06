@@ -7,7 +7,9 @@
 
 use rune::tok::motion;
 use rune::{Align, Color, El, col, el, row, text};
-use rune_kit::{Kit, SortableItem, SortableKeyboardMode, SortableList, TextInput};
+use rune_kit::{
+    Kit, SortableItem, SortableKeyboardMode, SortableList, TextInput, watch_scroll_viewport,
+};
 
 use crate::app::State;
 use crate::i18n;
@@ -109,10 +111,13 @@ pub fn list(s: &State, t: &AppTheme) -> El {
     let sortable = SortableList::new("list/wallets")
         .label(t!("menu.wallet"))
         .gap(10.0)
-        // An eager sortable list has no scroll viewport unless asked; without one a long list
-        // simply runs past the phone and cannot be scrolled. This also gives drags the
-        // viewport they need for edge auto-scroll.
-        .scrollable(true)
+        // The scrolling viewport is the app's own (below), not the list's built-in one: it
+        // reaches the bottom menu, the way the browsing list and every other screen's body do,
+        // and it carries the trailing inset inside the scrolled content. A viewport of its own
+        // still gives drags the geometry edge auto-scroll needs. Without `scroll_viewport_key`
+        // the eager list lays every row past its box and cannot scroll at all.
+        .scrollable(false)
+        .scroll_viewport_key("list/scroll")
         // Alt+arrows reorder from the keyboard, and AccessKit gets the Move up/Move down
         // actions; nothing else is taken from the row because reorder mode has no press action.
         .keyboard_mode(SortableKeyboardMode::AltArrowsOnly)
@@ -122,13 +127,22 @@ pub fn list(s: &State, t: &AppTheme) -> El {
         })
         .on_move(|s: &mut State, mv| s.move_wallet(mv.from_index, mv.to_index))
         .build(&k);
-    let content = col()
-        .key("list/scroll")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .pt(10.0)
-        .child(sortable);
+    let content = watch_scroll_viewport(
+        col()
+            .key("list/scroll")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .scroll(Default::default())
+            .child(
+                col()
+                    .w_full()
+                    .pt(10.0)
+                    .pb(metrics::PAD + 8.0)
+                    .child(sortable),
+            ),
+        "list/wallets",
+    );
     list_frame(
         s,
         t,
@@ -147,13 +161,15 @@ fn list_frame(
     error: Option<El>,
     content: El,
 ) -> El {
+    // No bottom inset here: the scrolling viewport must reach the bottom menu, or a card that
+    // scrolls past it stops 28 pt short and the strip underneath reads as a cut-off row floating
+    // over the background. The inset lives on the scrolled content instead, like `ui::body`.
     let mut body = col()
         .key("list/body")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .px(metrics::PAD)
-        .pb(metrics::PAD + 8.0)
         .child(actions);
     if let Some(error) = error {
         body = body.child(error);
@@ -175,7 +191,7 @@ fn results(cards: Vec<El>) -> El {
                 .w_full()
                 .gap(10.0)
                 .pt(10.0)
-                .pb(12.0)
+                .pb(metrics::PAD + 8.0)
                 .children(cards),
         )
 }
