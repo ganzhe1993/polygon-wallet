@@ -38,7 +38,7 @@ mod theme;
 mod ui;
 mod view;
 
-use app::{BackupStage, CreateStep, Screen, SendStage, State};
+use app::{BackupStage, Screen, SendStage, State};
 use model::{Asset, SignPhase};
 use rune::{App, AppSpec, TextEdit, WindowOptions};
 use zeroize::Zeroizing;
@@ -111,8 +111,7 @@ const SCENES: &[(&str, fn(&mut State))] = &[
     ("setup-cloud", scene_setup_cloud),
     ("setup-cloud-account", scene_setup_cloud_account),
     ("create-name", scene_create_name),
-    ("create-vault", scene_create_vault),
-    ("create-vault-working", scene_create_vault_working),
+    ("create-name-working", scene_create_name_working),
     ("home", scene_home),
     ("home-activity", scene_home_activity),
     ("history", scene_history),
@@ -207,14 +206,9 @@ fn scene_setup_cloud_account(s: &mut State) {
     s.setup.error = Some("cloud.err_account");
 }
 
-fn scene_create_vault(s: &mut State) {
-    scene_create_name(s);
-    s.create.step = CreateStep::Vault;
-}
-
 /// The key worker is running: the action reads "Working…" until the detail page opens.
-fn scene_create_vault_working(s: &mut State) {
-    scene_create_vault(s);
+fn scene_create_name_working(s: &mut State) {
+    scene_create_name(s);
     s.create.working = true;
 }
 
@@ -902,33 +896,23 @@ mod tests {
     }
 
     #[test]
-    fn the_create_wizard_walks_name_then_the_key_vault() {
+    fn naming_the_wallet_creates_it_and_opens_it() {
         let _locale = i18n::test_guard();
         let mut state = State::with_fixtures();
         bind_password(&mut state);
         let mut rt = rt(state);
         tap(&mut rt, "list/new");
         assert_eq!(rt.state.screen, Screen::Create);
-        assert_eq!(rt.state.create.step, CreateStep::Name);
 
-        // An empty name does not move on.
-        tap(&mut rt, "create/next");
-        assert_eq!(rt.state.create.step, CreateStep::Name);
+        // An empty name does not create anything.
+        tap(&mut rt, "create/submit");
         assert_eq!(rt.state.create.error, Some("create.name_required"));
+        assert!(!rt.state.create.working);
 
         type_into(&mut rt, "create/name", "Ops");
-        tap(&mut rt, "create/next");
-        // The password was set once by the setup gate, so naming is the only input step left.
-        assert_eq!(rt.state.create.step, CreateStep::Vault);
-        settle(&mut rt);
-        assert!(
-            rt.presented("create/next").is_some(),
-            "the vault step has its create action"
-        );
-
-        tap(&mut rt, "create/next");
+        tap(&mut rt, "create/submit");
         wait_create(&mut rt);
-        // Creating lands on the new wallet's detail page: no progress page, no success page.
+        // Creating lands on the new wallet's detail page: no key explainer, no success page.
         assert_eq!(rt.state.screen, Screen::Home);
         assert_eq!(rt.state.wallets[0].name, "Ops");
     }
@@ -941,9 +925,8 @@ mod tests {
         let mut rt = rt(state);
         rt.state.start_create();
         rt.state.create.name = TextEdit::new("Ops");
-        rt.state.create.step = CreateStep::Vault;
         rt.frame(0.0);
-        tap(&mut rt, "create/next");
+        tap(&mut rt, "create/submit");
         wait_create(&mut rt);
         assert_eq!(rt.state.screen, Screen::Home);
         assert_eq!(rt.state.wallets[0].name, "Ops");
@@ -1942,8 +1925,10 @@ mod tests {
         settle(&mut rt);
         type_into(&mut rt, "create/name", "Daily");
         assert_eq!(rt.state.create.name.text, "Daily");
-        tap(&mut rt, "create/next");
-        assert_eq!(rt.state.create.step, CreateStep::Vault);
+        assert!(
+            rt.presented("create/submit").is_some(),
+            "the single create action is drawn"
+        );
     }
 
     #[test]
@@ -2011,9 +1996,8 @@ mod tests {
         let mut rt = rt(state);
         rt.state.start_create();
         rt.state.create.name = TextEdit::new("E2E");
-        rt.state.create.step = CreateStep::Vault;
         settle(&mut rt);
-        tap(&mut rt, "create/next");
+        tap(&mut rt, "create/submit");
         wait_create(&mut rt);
 
         let vault = rt.state.vault.as_ref().expect("a platform vault");

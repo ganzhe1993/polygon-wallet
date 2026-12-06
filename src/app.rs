@@ -63,36 +63,17 @@ impl Menu {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum CreateStep {
-    Name,
-    Vault,
-}
-
-impl CreateStep {
-    /// 1-based position among the input steps, for "Step n of 2". The password is set once by
-    /// the setup gate, so creating a wallet no longer asks for it.
-    pub fn number(self) -> usize {
-        match self {
-            CreateStep::Name => 1,
-            CreateStep::Vault => 2,
-        }
-    }
-}
-
 pub struct CreateForm {
-    pub step: CreateStep,
     pub name: TextEdit,
     pub error: Option<&'static str>,
-    /// The key worker is generating and sealing the row. The vault step stays put and shows
-    /// "Working…" until it lands; there is no separate progress page.
+    /// The key worker is generating and sealing the row. The form stays put and shows
+    /// "Working…" until it lands; there is no progress page.
     pub working: bool,
 }
 
 impl Default for CreateForm {
     fn default() -> Self {
         Self {
-            step: CreateStep::Name,
             name: TextEdit::new(""),
             error: None,
             working: false,
@@ -751,16 +732,13 @@ impl State {
             Screen::List => {}
             // The gate has no exit: without both secrets there is nothing to show.
             Screen::Setup => {}
-            Screen::Create => match self.create.step {
-                CreateStep::Name => {
+            Screen::Create => {
+                // The key worker is still running; leaving now would orphan its record.
+                if !self.create.working {
                     self.reset_create();
                     self.screen = Screen::List;
                 }
-                CreateStep::Vault if self.create.working => {
-                    // The key worker is still running; leaving now would orphan its record.
-                }
-                CreateStep::Vault => self.create.step = CreateStep::Name,
-            },
+            }
             Screen::Home => {
                 self.selected = None;
                 self.screen = Screen::List;
@@ -1468,42 +1446,35 @@ impl State {
 
     // ------------------------------------------------------------ create flow
 
-    pub fn create_next(&mut self) {
-        match self.create.step {
-            CreateStep::Name => {
-                if self.create.name.text.trim().is_empty() {
-                    self.create.error = Some("create.name_required");
-                    return;
-                }
-                self.create.error = None;
-                self.create.step = CreateStep::Vault;
-            }
-            CreateStep::Vault => {
-                if self.create.working {
-                    return;
-                }
-                self.create.error = None;
-                let name = self.create.name.text.trim().to_string();
-                let (Some(vault), Some(remote)) = (self.vault.clone(), self.remote.clone()) else {
-                    self.create.error = Some("create.cloud_unavailable");
-                    return;
-                };
-                self.create.working = true;
-                let (sender, receiver) = channel();
-                std::thread::spawn(move || {
-                    let result = (|| {
-                        let master = keys::master(&*vault, &*remote).map_err(create_failure)?;
-                        keys::create_wallet(&*remote, &master, &name).map_err(create_failure)
-                    })();
-                    let event = match result {
-                        Ok(address) => CreateEvent::Created { name, address },
-                        Err(key) => CreateEvent::Failed(key),
-                    };
-                    let _ = sender.send(event);
-                });
-                self.create_task = Some(receiver);
-            }
+    /// The form's one action: validate the name, then let the worker create the key.
+    pub fn create_wallet(&mut self) {
+        if self.create.working {
+            return;
         }
+        if self.create.name.text.trim().is_empty() {
+            self.create.error = Some("create.name_required");
+            return;
+        }
+        self.create.error = None;
+        let name = self.create.name.text.trim().to_string();
+        let (Some(vault), Some(remote)) = (self.vault.clone(), self.remote.clone()) else {
+            self.create.error = Some("create.cloud_unavailable");
+            return;
+        };
+        self.create.working = true;
+        let (sender, receiver) = channel();
+        std::thread::spawn(move || {
+            let result = (|| {
+                let master = keys::master(&*vault, &*remote).map_err(create_failure)?;
+                keys::create_wallet(&*remote, &master, &name).map_err(create_failure)
+            })();
+            let event = match result {
+                Ok(address) => CreateEvent::Created { name, address },
+                Err(key) => CreateEvent::Failed(key),
+            };
+            let _ = sender.send(event);
+        });
+        self.create_task = Some(receiver);
     }
 
     fn apply_create_event(&mut self, event: CreateEvent) -> bool {
@@ -1517,10 +1488,10 @@ impl State {
                     balances: [0; 3],
                     transfers: Vec::new(),
                 };
-                // The wallet exists now, so there is no progress page to advance and no "ready"
-                // page to dismiss: the new account opens on its detail page immediately. If the
-                // user left the wizard while the worker ran, keep their screen and let the row
-                // appear first in the list instead of pulling them into the detail page.
+                // The wallet exists now, so there is no page to advance and no "ready" page to
+                // dismiss: the new account opens on its detail page immediately. If the user
+                // left the form while the worker ran, keep their screen and let the row appear
+                // first in the list instead of pulling them into the detail page.
                 self.wallets.insert(0, wallet);
                 let still_creating = self.screen == Screen::Create;
                 self.reset_create();
@@ -2450,9 +2421,8 @@ mod tests {
         let mut state = unlocked_state();
         state.start_create();
         state.create.name = TextEdit::new("Ops");
-        state.create.step = CreateStep::Vault;
-        state.create_next();
-        assert!(state.create.working, "the vault step reports the worker");
+        state.create_wallet();
+        assert!(state.create.working, "the form reports the worker");
 
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while state.create.working && std::time::Instant::now() < deadline {
