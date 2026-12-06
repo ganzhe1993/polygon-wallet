@@ -56,7 +56,6 @@
   "cloud.err_vault": "The system vault could not be opened.",
   "cloud.err_wrong_password": "That password does not open the wallets in this database.",
   "cloud.not_configured": "The cloud database is not configured.",
-  "cloud.reconnect": "Reconnect",
   "cloud.title": "Cloud database",
   "common.back": "Back",
   "common.cancel": "Cancel",

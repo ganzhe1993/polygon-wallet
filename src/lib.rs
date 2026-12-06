@@ -1899,8 +1899,7 @@ mod tests {
         state.cloud_error = Some("cloud.err_auth");
         let mut rt = rt(state);
         settle(&mut rt);
-        tap(&mut rt, "menu/settings");
-        tap(&mut rt, "as/cloud-retry");
+        tap(&mut rt, "list/cloud-retry");
         assert_eq!(rt.state.screen, Screen::Setup);
         assert_eq!(rt.state.setup.step, SetupStep::Cloud);
         assert!(rt.presented("setup/token").is_some(), "a token can be entered");
@@ -2111,6 +2110,10 @@ mod tests {
         assert!(rt.find("as/api-token").is_none(), "no old R2 token field");
         assert!(rt.find("as/bucket").is_none(), "no bucket field");
         assert!(rt.find("as/cloud").is_some(), "the cloud block is here");
+        assert!(
+            rt.find("as/cloud-retry").is_none(),
+            "reconnecting lives on the list banner, not in settings"
+        );
         assert!(
             rt.find("as/reveal-password").is_none(),
             "the saved password is never shown from settings"

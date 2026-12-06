@@ -86,18 +86,6 @@ pub fn app_settings(s: &State, t: &AppTheme) -> El {
                 "as/cloud-database",
                 t!("cloud.database"),
                 &s.cf_database,
-            ))
-            .child(ui::divider(t))
-            .child(ui::nav_row_tx(
-                t,
-                "as/cloud-retry",
-                t!("cloud.reconnect"),
-                if s.loading {
-                    Some(t!("common.working").to_string())
-                } else {
-                    None
-                },
-                |s: &mut State, _tx: &mut rune::Tx| s.retry_cloud(),
             )),
     );
 

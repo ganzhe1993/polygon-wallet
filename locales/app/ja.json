@@ -56,7 +56,6 @@
   "cloud.err_vault": "システム保管庫を開けませんでした。",
   "cloud.err_wrong_password": "このパスワードでは、このデータベースのウォレットを開けません。",
   "cloud.not_configured": "クラウドデータベースが未設定です。",
-  "cloud.reconnect": "再接続",
   "cloud.title": "クラウドデータベース",
   "common.back": "戻る",
   "common.cancel": "キャンセル",

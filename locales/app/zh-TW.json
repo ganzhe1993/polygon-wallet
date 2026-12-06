@@ -56,7 +56,6 @@
   "cloud.err_vault": "系統保險箱打不開。",
   "cloud.err_wrong_password": "這個密碼打不開該資料庫裡的錢包。",
   "cloud.not_configured": "還沒有設定雲端資料庫。",
-  "cloud.reconnect": "重新連線",
   "cloud.title": "雲端資料庫",
   "common.back": "返回",
   "common.cancel": "取消",

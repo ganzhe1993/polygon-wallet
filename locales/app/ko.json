@@ -56,7 +56,6 @@
   "cloud.err_vault": "시스템 보관함을 열 수 없습니다.",
   "cloud.err_wrong_password": "이 비밀번호로는 이 데이터베이스의 지갑을 열 수 없습니다.",
   "cloud.not_configured": "클라우드 데이터베이스가 설정되지 않았습니다.",
-  "cloud.reconnect": "다시 연결",
   "cloud.title": "클라우드 데이터베이스",
   "common.back": "뒤로",
   "common.cancel": "취소",

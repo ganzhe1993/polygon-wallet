@@ -56,7 +56,6 @@
   "cloud.err_vault": "No se pudo abrir el almacén del sistema.",
   "cloud.err_wrong_password": "Esa contraseña no abre las carteras de esta base.",
   "cloud.not_configured": "La base de datos en la nube no está configurada.",
-  "cloud.reconnect": "Reconectar",
   "cloud.title": "Base de datos en la nube",
   "common.back": "Atrás",
   "common.cancel": "Cancelar",

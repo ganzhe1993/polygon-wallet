@@ -56,7 +56,6 @@
   "cloud.err_vault": "Não foi possível abrir o cofre do sistema.",
   "cloud.err_wrong_password": "Essa senha não abre as carteiras deste banco.",
   "cloud.not_configured": "O banco de dados na nuvem não está configurado.",
-  "cloud.reconnect": "Reconectar",
   "cloud.title": "Banco de dados na nuvem",
   "common.back": "Voltar",
   "common.cancel": "Cancelar",

@@ -56,7 +56,6 @@
   "cloud.err_vault": "Системное хранилище не открылось.",
   "cloud.err_wrong_password": "Этот пароль не открывает кошельки в этой базе.",
   "cloud.not_configured": "Облачная база не настроена.",
-  "cloud.reconnect": "Подключить снова",
   "cloud.title": "Облачная база",
   "common.back": "Назад",
   "common.cancel": "Отмена",

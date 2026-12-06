@@ -56,7 +56,6 @@
   "cloud.err_vault": "सिस्टम वॉल्ट नहीं खुला।",
   "cloud.err_wrong_password": "यह पासवर्ड इस डेटाबेस के वॉलेट नहीं खोलता।",
   "cloud.not_configured": "क्लाउड डेटाबेस सेट नहीं है।",
-  "cloud.reconnect": "फिर से जोड़ें",
   "cloud.title": "क्लाउड डेटाबेस",
   "common.back": "वापस",
   "common.cancel": "रद्द करें",

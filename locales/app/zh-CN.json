@@ -56,7 +56,6 @@
   "cloud.err_vault": "系统保险柜打不开。",
   "cloud.err_wrong_password": "这个密码打不开该数据库里的钱包。",
   "cloud.not_configured": "还没有配置云端数据库。",
-  "cloud.reconnect": "重新连接",
   "cloud.title": "云端数据库",
   "common.back": "返回",
   "common.cancel": "取消",
