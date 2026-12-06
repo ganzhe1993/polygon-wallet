@@ -1,6 +1,6 @@
 //! Wallet list: the public face of each single-key account on this device.
 
-use rune::{Align, El, TextStyle, col, el, row, text};
+use rune::{Align, El, col, el, row, text};
 
 use crate::app::State;
 use crate::i18n;
@@ -186,8 +186,8 @@ fn wallet_card(t: &AppTheme, index: usize, wallet: &Wallet) -> El {
                     model::Asset::Usdt.display_frac(),
                 ) + " USDT",
             )
-                .font(TextStyle::new(15.0, 600.0))
-                .color(t.text),
+            .font(ui::CAPTION)
+            .color(t.muted),
         )
         .child(
             text(format!(
