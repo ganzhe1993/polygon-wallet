@@ -181,10 +181,10 @@ fn wallet_card(t: &AppTheme, index: usize, wallet: &Wallet) -> El {
         .child(
             text(
                 model::format_amount(
-                    wallet.balance(model::Asset::Pol),
-                    model::Asset::Pol.decimals(),
-                    model::Asset::Pol.display_frac(),
-                ) + " POL",
+                    wallet.balance(model::Asset::Usdt),
+                    model::Asset::Usdt.decimals(),
+                    model::Asset::Usdt.display_frac(),
+                ) + " USDT",
             )
                 .font(TextStyle::new(15.0, 600.0))
                 .color(t.text),
