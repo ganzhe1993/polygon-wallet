@@ -699,21 +699,6 @@ pub fn history(s: &State, t: &AppTheme) -> El {
     let top = ui::header(t, t!("history.title"), true, None);
     let mut items: Vec<El> = Vec::new();
 
-    // The explorer is the place for detail this list does not carry: contract calls, other
-    // tokens, reverted transactions. Keep the link above the list so it is one press from
-    // opening the screen, however many pages would have to be loaded to reach the bottom.
-    if let Some(address) = s.wallet().map(|wallet| wallet.address.clone()) {
-        let url = s.network.explorer_address(&address);
-        items.push(ui::secondary_tx(
-            t,
-            t!("history.explorer"),
-            "history/explorer",
-            move |_s: &mut State, tx: &mut rune::Tx| {
-                let _ = tx.open_url(&url);
-            },
-        ));
-    }
-
     if s.history.transfers.is_empty() {
         if s.history.failed {
             items.push(ui::notice(

@@ -34,14 +34,6 @@ impl Network {
         i18n::t(self.name_key())
     }
 
-    /// `https://polygonscan.com/address/0x…`
-    ///
-    /// The Transactions screen links here for the full picture: the explorer lists every
-    /// transaction for the address, not only the POL/USDT/USDC transfers this app shows.
-    pub fn explorer_address(self, address: &str) -> String {
-        format!("https://polygonscan.com/address/{address}")
-    }
-
     pub fn explorer_tx(self, hash: &str) -> String {
         format!("https://polygonscan.com/tx/{hash}")
     }

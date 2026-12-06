@@ -372,8 +372,8 @@ right.
   variants take an explicit style so tests stay locale-independent. Fees come from
   `chain::Fees` in base units; a failed refresh keeps the last known fee market rather than
   inventing a price.
-- **Networks are values, not strings.** `Network::chain_id()`, `explorer_tx()`,
-  `explorer_address()`; never write an RPC or explorer URL inside a screen.
+- **Networks are values, not strings.** `Network::chain_id()` and `explorer_tx()`;
+  never write an RPC or explorer URL inside a screen.
 - **Keep the seams.** Do not scatter `if is_demo` through the UI: scenes build a neutral
   in-memory placeholder in `src/lib.rs`, `src/store.rs` is the public record, `src/chain.rs`
   is the only network path, `src/keystore.rs` is the only key store, and `src/backup.rs` is the
