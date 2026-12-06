@@ -627,6 +627,12 @@ Checked against `../rune` @ `abfa9db` (2026-12-07). The tree follows upstream `d
 fast-forwarded every five hours, so re-verify these facts against the current head — one outlives
 a single rev only if it still matches that tree.
 
+- **A row this device broadcast is settled by `eth_getTransactionReceipt`, never by the explorer.**
+  A native POL transfer has no RPC-log fallback, so when Blockscout cannot answer, POL activity
+  can only come from the row inserted at broadcast; a receipt check started at broadcast, on
+  refresh and when its detail dialog opens is what moves it to confirmed. Blockscout's public API
+  answered `403` with a Cloudflare challenge on 2026-12-07, which is exactly the case this path
+  covers. (`src/app.rs` → `start_receipt_check`, `src/chain.rs` → `recent_token_activity`)
 - **The D1 REST API takes one statement per request and has no cross-request transaction.**
   `POST /accounts/{account}/d1/database/{db}/query` with `{"sql": "...", "params": [...]}`;
   `params` are JSON scalars, so a sealed record travels as hex. `meta.changes` is how a guarded
