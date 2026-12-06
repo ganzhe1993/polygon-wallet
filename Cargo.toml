@@ -20,11 +20,13 @@ path = "src/main.rs"
 hot = ["rune/hot"]
 
 [dependencies]
-# Rune comes from GitHub: `rune`, `rune-kit` and every [patch.crates-io] entry share one URL
-# and one rev; bump them together, then `rune check`. The vendored patch crates live in
-# `vendor/` of the same repo, so one rev carries everything.
-rune = { git = "https://github.com/anomalyco/rune", rev = "5df9b6d13572e9dcec1154b377a7125ec64c5bd4" }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "5df9b6d13572e9dcec1154b377a7125ec64c5bd4", default-features = false }
+# Rune builds from the sibling checkout `../rune` (here D:\web\rune, upstream branch `dev`,
+# fast-forwarded every five hours by the refresh-rune.ps1 job in the opencode files dir). `rune`,
+# `rune-kit` and every [patch.crates-io] entry below point into that one tree, so a rebuild
+# picks up whatever HEAD the checkout is on; its `vendor/` holds the patched crates. There is no
+# rev to bump: the relative path is the whole pin, so the checkout must sit next to this repo.
+rune = { path = "../rune/crates/rune" }
+rune-kit = { path = "../rune/crates/rune-kit", default-features = false }
 qrcodegen = "1.8" # 收款地址二维码；矩阵用 canvas_with 的 Shape::rect 绘制
 # Recipient QR scanning: `image` turns the picker's PNG/JPEG bytes into pixels and `rxing`
 # decodes one symbol. Both are pure Rust and run on every target; the payload is parsed
@@ -63,7 +65,7 @@ keyring-core = "1"
 # Rune compiles that dialog only for desktop targets (its mobile host has no path picker), so
 # keep the feature off Android/iOS rather than pulling rfd/portal crates into their builds.
 [target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "5df9b6d13572e9dcec1154b377a7125ec64c5bd4", features = ["native-file-dialog"] }
+rune = { path = "../rune/crates/rune", features = ["native-file-dialog"] }
 # Live QR capture for the address scanner: nokhwa's native backend is V4L2 on Linux,
 # MediaFoundation on Windows and AVFoundation on macOS. Android's Rune host has no camera
 # API, so that target keeps the image picker; iOS talks to AVFoundation directly in
@@ -142,18 +144,18 @@ dispatch2 = "0.3"
 android-native-keyring-store = "1"
 jni = "0.21"
 ndk-context = "0.1"
-# Cargo does not inherit [patch.crates-io] from dependencies; keep these on the same
-# GitHub checkout and rev as `rune` (see the dependency comment above).
+# Cargo does not inherit [patch.crates-io] from dependencies; patch from the same sibling
+# checkout as `rune` (see the dependency comment above) so one tree carries everything.
 [patch.crates-io]
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "5df9b6d13572e9dcec1154b377a7125ec64c5bd4" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "5df9b6d13572e9dcec1154b377a7125ec64c5bd4" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "5df9b6d13572e9dcec1154b377a7125ec64c5bd4" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "5df9b6d13572e9dcec1154b377a7125ec64c5bd4" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "5df9b6d13572e9dcec1154b377a7125ec64c5bd4" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "5df9b6d13572e9dcec1154b377a7125ec64c5bd4" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "5df9b6d13572e9dcec1154b377a7125ec64c5bd4" }
-accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "5df9b6d13572e9dcec1154b377a7125ec64c5bd4" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "5df9b6d13572e9dcec1154b377a7125ec64c5bd4" }
+wgpu-hal = { path = "../rune/vendor/wgpu-hal" }
+naga = { path = "../rune/vendor/naga" }
+winit = { path = "../rune/vendor/winit" }
+sctk-adwaita = { path = "../rune/vendor/sctk-adwaita" }
+parley_engine = { path = "../rune/vendor/parley_engine" }
+accesskit_windows = { path = "../rune/vendor/accesskit_windows" }
+accesskit_atspi_common = { path = "../rune/vendor/accesskit_atspi_common" }
+accesskit_unix = { path = "../rune/vendor/accesskit_unix" }
+accesskit_macos = { path = "../rune/vendor/accesskit_macos" }
 
 
 [build-dependencies]

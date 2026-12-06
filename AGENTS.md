@@ -7,9 +7,10 @@ sealed profile — lives in a **Cloudflare D1 database this client reads and wri
 no worker in between. The two secrets that make that possible, the wallet password and the
 Cloudflare API token, are stored in the operating system's key vault, which is also the app's
 encryption layer; the setup gate refuses to run without both. The raw key exists only in a
-zeroizing buffer for one operation. The backup is a standard Ethereum keystore JSON. This file is about **this** app; the framework it compiles
-against is the pinned Rune checkout (see **Finding Rune answers**), with `crates/rune/README.md`
-and `examples/` for the framework, and `crates/rune-kit/README.md` for components.
+zeroizing buffer for one operation. The backup is a standard Ethereum keystore JSON. This file is
+about **this** app; the framework it compiles against is the sibling Rune checkout `../rune`
+(`D:\web\rune` here; see **Finding Rune answers**), with `crates/rune/README.md` and `examples/`
+for the framework, and `crates/rune-kit/README.md` for components.
 
 The screens, their keys and the state machine live in `src/ui/`, `src/view.rs` and
 `src/app.rs`; key storage is `src/keystore.rs` + `src/seal.rs`. A screen that disagrees with
@@ -116,14 +117,13 @@ holds Rune's `Pixels`/`Latest` glue; it has no business logic and is exercised t
 
 ## Finding Rune answers
 
-Rune is a Git dependency: Cargo keeps the bare clone under `~/.cargo/git/db/` and unpacks the
-pinned rev under `~/.cargo/git/checkouts/rune-*/<short-rev>/`. That checkout and the official
-Rune repository are the documentation for this pin — not memory or a newer rev's notes. Resolve
-it once per shell:
+Rune is a path dependency on the sibling checkout `../rune` (upstream `dev`, fast-forwarded
+every five hours by `files\scripts\refresh-rune.ps1`). That working tree is the documentation
+for the framework this app compiles against — read its source, tests and READMEs, not memory or
+the website (which may describe a different HEAD). Resolve it once per shell:
 
 ```sh
-REV=$(sed -n 's/.*rev = "\([0-9a-f]*\)".*/\1/p' Cargo.toml | head -1)
-R=$(ls -d ~/.cargo/git/checkouts/rune-*/${REV:0:7})
+R=../rune
 ```
 
 The public Rune docs are useful for orientation, but they may describe a different rev; the
@@ -162,26 +162,26 @@ What makes a lookup fast:
 
 ## Framework fixes
 
-The checkout under `~/.cargo/git/checkouts/` is Cargo's cache: treat it as read-only and never
-edit it. Do not vendor a patched Rune into this repo or patch it through `[patch]`.
+The app compiles the working tree at `../rune` (`D:\web\rune`), a normal clone of the upstream
+repository — not Cargo's cache and not a rev. Treat it as source: a change there must be committed
+on a branch, because the refresh job only fast-forwards and skips a dirty tree. Never edit
+`~/.cargo/git/checkouts/` (a cache of a rev this app no longer uses) and never vendor a patched
+Rune into this repo.
 
 When the framework looks wrong — a bug, a missing API, or a documented behaviour the code does
-not have — check the newest upstream Rune first. Move every `rune`, `rune-kit` and
-`[patch.crates-io]` entry to the latest upstream rev together, let Cargo fetch it, and rerun the
-failing case (then the gates, per **Pins**). If the new rev fixes it, keep the bump and stop
-there; "updating the framework cache" means this rev bump, never editing files in the cache.
+not have — first bring `../rune` to the current upstream head by hand
+(`git -C ../rune pull --ff-only`) and rerun the failing case; the five-hourly refresh may already
+carry the fix, so check `git -C ../rune log --oneline -5` before digging in.
 
-Only if the latest upstream still reproduces it, stop and ask the user whether to change Rune.
+Only if the current upstream still reproduces it, stop and ask the user whether to change Rune.
 Show the evidence (file, test, failing case) and the proposed fix, and wait for approval.
-Develop an approved fix in a separate clone of `https://github.com/anomalyco/rune` (for example
-`../rune`), never in the cache. To test it against this app, point the Rune entries at that
-checkout together and say so in the reply; this is a temporary local experiment, not the app's
-committed pin.
+Develop an approved fix on a branch in `../rune`, or in a second clone so the shared tree stays on
+`dev` and the refresh job keeps running — never in this repo.
 
 When the local fix works, report it and discuss the upstream contribution with the user. If the
 user agrees, open a pull request against the upstream Rune repository with the reproduction, a
-regression test and the rationale, and give the user the link. Do not leave this app on a fork or
-a local path: bump to the upstream rev (all entries together) after the fix lands.
+regression test and the rationale, and give the user the link. Do not leave this app on a fork:
+once the fix lands upstream the refresh brings it in and the branch can be deleted.
 
 ## Platforms
 
@@ -265,7 +265,8 @@ right.
   `src/gate/unsupported.rs` keeps the typed app-password path until upstream has an API. The
   request is filed as https://github.com/anomalyco/rune/issues/4093 (2026-12-07). Do not add a
   custom `RuneActivity` subclass or a second JNI bridge for this. If Android system unlock is
-  asked for again, first bump every Rune entry to the latest upstream rev and read that issue;
+  asked for again, first refresh `../rune` to the current upstream `dev`
+  (`git -C ../rune pull --ff-only`) and read that issue;
   if it is fixed, use the framework API and delete `src/gate/unsupported.rs`; if it is still
   open, leave the password fallback.
 - **One wallet password, one sealed row per wallet.** The password derives an Argon2id key that
@@ -610,7 +611,9 @@ down **in the same session**. App-specific rules go in the section they belong t
 that do not go here, one line naming the file that proves them. Never write into
 `~/.cargo/git/checkouts/` (a Cargo cache; a rev bump deletes it); a framework fix follows
 **Framework fixes**. If a skill / workflow doc for Rune exists, update it too.
-Checked against `5df9b6d` (2026-12-05); re-verify with **Finding Rune answers** after a bump.
+Checked against `../rune` @ `72f3097` (2026-12-07). The tree follows upstream `dev` and is
+fast-forwarded every five hours, so re-verify these facts against the current head — one outlives
+a single rev only if it still matches that tree.
 
 - **The D1 REST API takes one statement per request and has no cross-request transaction.**
   `POST /accounts/{account}/d1/database/{db}/query` with `{"sql": "...", "params": [...]}`;
@@ -701,18 +704,30 @@ Checked against `5df9b6d` (2026-12-05); re-verify with **Finding Rune answers** 
 
 ## Pins
 
-- `rune`, `rune-kit` and every `[patch.crates-io]` entry share one git URL and one `rev` in
-  `Cargo.toml` — today `https://github.com/anomalyco/rune` at `5df9b6d`. Bump them together; never
-  mix revisions, a local checkout and the git pin, or two forks of a patch crate.
-- `../rune` is not this app's pin. If a local checkout is used to develop or test a framework fix,
-  switch every entry at once and treat it as temporary; the committed pin stays on the upstream
-  rev, and a local-path switch is never committed unless the user asks for it.
-- A suspected framework bug is first checked against the latest upstream rev; only then does a fix
-  start in a separate clone. See **Framework fixes**. Never edit the cached checkout and never
-  carry a private Rune patch in this repo.
-- After a bump run `rune check` and confirm Cargo prints no "Patch ... was not used" warning, then
-  re-run the gates and re-verify the **Finding Rune answers** table.
-- Never hand-edit `Cargo.lock`; never add private patches for Rune's forks.
+- `rune`, `rune-kit` and every `[patch.crates-io]` entry are path dependencies on the sibling
+  checkout `../rune` (`D:\web\rune` here): the crates under `crates/`, the patched crates under
+  `vendor/`. No `rev`, no `version` requirement, and never two sources for one Rune crate.
+- That relative path is the whole pin, and it is not reproducible. `Cargo.lock` records a path
+  package without a source, so it cannot tell two checkouts apart; quote
+  `git -C ../rune rev-parse --short HEAD` when recording what a result was tested against.
+- The checkout is shared with other apps (for example `D:\web\totp`) and follows upstream `dev`,
+  which a five-hourly job fast-forwards. One broken upstream commit breaks every app pointing
+  here at once, and no app can sit on an older rev while another moves.
+- A clone must sit next to this repo. A machine or CI job with only this repository cannot build
+  it: clone `https://github.com/anomalyco/rune` into `../rune` first (this repo has no CI yet; a
+  CI job that appears must do that before its first cargo step). Restoring the `rev = "..."` form
+  is a temporary experiment, not the committed shape.
+- Keep the nine `[patch.crates-io]` entries identical to `../rune/Cargo.toml`'s own
+  `[patch.crates-io]`: Cargo does not inherit a dependency's patches, so a crate Rune patches and
+  this app does not would be built twice from two sources.
+- A suspected framework bug is checked against the current `../rune` head first, then a fix
+  follows **Framework fixes**.
+- After the checkout moves (a refresh or a manual pull) run `cargo check --all-targets` and
+  `rune check`, confirm Cargo prints no "Patch ... was not used" warning, and re-verify the
+  **Finding Rune answers** table — the facts in **Learnings** were checked against one head and a
+  moving head can invalidate them.
+- Never hand-edit the Rune entries in `Cargo.lock`; a path change updates them on the next cargo
+  run. Never add private patches for Rune's forks.
 - `edition = "2024"`; keep `#![deny(unsafe_code)]` at the crate root.
 
 ## 长任务与后台执行
@@ -790,9 +805,9 @@ stat -c '%y %n' src/*.rs src/ui/*.rs 2>/dev/null | sort -r | head
 
 ## Don't
 
-- Don't put app code in the Rune checkout, edit the cached checkout, or patch Rune crates inside
-  this repo. A framework fix follows **Framework fixes**; it goes upstream only with the user's
-  agreement.
+- Don't put app code in the Rune checkout, leave `../rune` dirty (the refresh job skips a dirty
+  tree), or patch Rune crates inside this repo. A framework fix follows **Framework fixes**; it
+  goes upstream only with the user's agreement.
 - Don't commit `target/`, snapshots, videos or logs unless a doc links to them.
 - Don't write into `~/.cargo/git/checkouts/` (a Cargo cache), and don't claim a capability the
   code has no path to.
