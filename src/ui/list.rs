@@ -236,6 +236,11 @@ fn edit_button(s: &State, t: &AppTheme) -> El {
     } else {
         t!("list.edit")
     };
+    let glyph = if editing {
+        icons::check(15.0, t.on_brand)
+    } else {
+        icons::pencil(15.0, t.muted)
+    };
     let base = el()
         .key("list/edit")
         .role("button")
@@ -245,20 +250,16 @@ fn edit_button(s: &State, t: &AppTheme) -> El {
         .size(30.0, 30.0)
         .radius(10.0)
         .center()
-        .hover(t.surface_2)
-        .press(t.line_strong)
+        .hover_brightness(if t.dark { 1.12 } else { 0.96 })
+        .press_brightness(0.94)
         .motion(motion::SNAPPY)
-        .on_press(|s: &mut State| s.toggle_list_edit());
-    let base = if editing {
-        base.fill(t.brand_soft)
+        .on_press(|s: &mut State| s.toggle_list_edit())
+        .child(glyph);
+    if editing {
+        base.fill(t.brand).border(1.0, t.on_brand.alpha(0.16))
     } else {
-        base
-    };
-    base.child(if editing {
-        icons::check(15.0, t.brand)
-    } else {
-        icons::pencil(15.0, t.faint)
-    })
+        base.fill(t.surface_2).border(1.0, t.line)
+    }
 }
 
 fn search(s: &State, k: &Kit) -> El {
