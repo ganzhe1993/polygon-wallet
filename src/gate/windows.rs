@@ -22,12 +22,19 @@ impl SystemGate for WindowsGate {
             Ok(availability) if availability == UserConsentVerifierAvailability::Available => {
                 GateStatus::Ready
             }
+            // A busy device can be asked again; it must not turn into the password fallback.
+            Ok(availability) if availability == UserConsentVerifierAvailability::DeviceBusy => {
+                GateStatus::Ready
+            }
             Ok(availability)
                 if availability == UserConsentVerifierAvailability::NotConfiguredForUser =>
             {
                 GateStatus::NeedsSetup
             }
-            _ => GateStatus::Unsupported,
+            Ok(_) => GateStatus::Unsupported,
+            // A failed WinRT call is not evidence that the platform has no gate. Keep the user on
+            // the system path (settings + retry) instead of opening the password fallback.
+            Err(_) => GateStatus::NeedsSetup,
         }
     }
 
