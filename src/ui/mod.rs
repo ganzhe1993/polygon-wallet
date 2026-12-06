@@ -670,12 +670,23 @@ pub fn qr(key: &str, text: &str, size: f32) -> El {
 /// An address with a copy button. `short` truncates to a row; otherwise the whole address
 /// wraps instead of cutting the middle out of it.
 pub fn address_chip(t: &AppTheme, address: &str, short: bool, key: &str) -> El {
+    copy_chip(t, address, short, key, "toast.copied")
+}
+
+/// A transaction hash shown whole, with a copy button and the hash's own toast.
+pub fn hash_chip(t: &AppTheme, hash: &str, key: &str) -> El {
+    copy_chip(t, hash, false, key, "toast.hash_copied")
+}
+
+/// The shared body of `address_chip` and `hash_chip`: a monospace value that wraps whole, with
+/// a copy control that reports `toast`.
+fn copy_chip(t: &AppTheme, value: &str, short: bool, key: &str, toast: &'static str) -> El {
     let shown = if short {
-        model::short_address(address)
+        model::short_address(value)
     } else {
-        address.to_string()
+        value.to_string()
     };
-    let full = address.to_string();
+    let full = value.to_string();
     let chip = row()
         .key(key)
         .min_h(30.0)
@@ -711,7 +722,7 @@ pub fn address_chip(t: &AppTheme, address: &str, short: bool, key: &str) -> El {
             .motion(motion::SNAPPY)
             .on_press_tx(move |s: &mut State, tx: &mut rune::Tx| {
                 tx.copy(full.clone());
-                s.show_toast("toast.copied", tx.clock());
+                s.show_toast(toast, tx.clock());
             })
             .child(icons::copy(14.0, t.faint)),
     )
@@ -946,6 +957,46 @@ where
                 )
                 .child(el().h(4.0))
                 .children(actions),
+        )
+}
+
+/// A dialog whose body is a list of elements rather than a title and one paragraph, for content
+/// that needs its own rows (a transfer's amount, addresses, hash and actions). The panel is the
+/// modal surface, so Rune traps focus, hides the page underneath from assistive technology, and
+/// dismisses on Escape or an outside press; `on_dismiss` is the one way out.
+/// Keys: `{key}` (the scrim), `{key}/panel`.
+pub fn dialog<F>(
+    t: &AppTheme,
+    key: &str,
+    label: impl Into<String>,
+    children: Vec<El>,
+    on_dismiss: F,
+) -> El
+where
+    F: Fn(&mut State) + 'static,
+{
+    col()
+        .key(key)
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .center()
+        .fill(Color::BLACK.alpha(0.45))
+        .child(
+            col()
+                .key(format!("{key}/panel"))
+                .role("dialog")
+                .label(label.into())
+                .w_frac(0.9)
+                .gap(12.0)
+                .padding(20.0)
+                .pb(24.0)
+                .radius(24.0)
+                .fill(t.surface)
+                .border(1.0, t.line)
+                .shadow(0.0, 40.0, t.shadow)
+                .modal(true, on_dismiss)
+                .children(children),
         )
 }
 

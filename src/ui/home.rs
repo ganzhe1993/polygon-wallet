@@ -1,10 +1,10 @@
 //! The wallet home and the send flow: balances, receive, and the one signing path.
 
-use rune::{Align, El, GrowthSpec, TextStyle, col, el, row, text};
+use rune::{Align, El, GrowthSpec, TextCase, TextStyle, col, el, row, text};
 
 use crate::app::{SendStage, State};
 use crate::i18n;
-use crate::model::{self, Asset, SignPhase};
+use crate::model::{self, Asset, Network, SignPhase};
 use crate::t;
 use crate::theme::{AppTheme, metrics};
 use crate::ui::{self, icons};
@@ -454,7 +454,42 @@ fn history_tx_key(transfer: &model::Transfer) -> String {
     )
 }
 
-/// One transfer row, shared by the home preview and the paginated history.
+/// A transfer's absolute timestamp in the user's current time zone: the stored UTC instant moved
+/// by the OS offset (daylight saving included), not a relative label. The zone is read from the
+/// OS; the instant itself is fixed, so this is not a clock read.
+fn local_datetime(epoch_ms: i64) -> String {
+    format_time(rune::LocalTime::at(epoch_ms))
+}
+
+fn format_time(time: rune::LocalTime) -> String {
+    let sign = if time.offset >= 0 { '+' } else { '-' };
+    let offset = time.offset.abs();
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC{}{:02}:{:02}",
+        time.year,
+        time.month,
+        time.day,
+        time.hour,
+        time.minute,
+        time.second,
+        sign,
+        offset / 3600,
+        offset % 3600 / 60
+    )
+}
+
+/// A transfer's signed amount, shared by the list row and the detail dialog.
+fn signed_amount(transfer: &model::Transfer) -> String {
+    format!(
+        "{}{} {}",
+        if transfer.incoming { "+" } else { "−" },
+        model::format_amount(transfer.amount, transfer.asset.decimals(), 4),
+        transfer.asset.symbol()
+    )
+}
+
+/// One transfer row, shared by the home preview and the paginated history. Tapping it opens the
+/// detail dialog; the row carries the accessible label and the button role for that.
 fn tx_row(
     t: &AppTheme,
     transfer: &model::Transfer,
@@ -465,7 +500,35 @@ fn tx_row(
     inset: f32,
 ) -> El {
     let incoming = transfer.incoming;
-    let mut line = row().key(key).w_full().h(52.0).gap(12.0).center_y();
+    let direction = if incoming {
+        i18n::t("tx.received")
+    } else {
+        i18n::t("tx.sent")
+    };
+    let amount = signed_amount(transfer);
+    let party = model::short_address(&transfer.counterparty);
+    let label = i18n::tf(
+        "tx.row_label",
+        &[
+            ("direction", direction),
+            ("amount", &amount),
+            ("party", &party),
+        ],
+    );
+    let detail = transfer.clone();
+    let mut line = row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .w_full()
+        .h(52.0)
+        .gap(12.0)
+        .center_y()
+        .hover(t.surface_2)
+        .press(t.line)
+        .motion(rune::tok::motion::SNAPPY)
+        .on_press(move |s: &mut State| s.open_tx_detail(detail.clone()));
     if inset > 0.0 {
         line = line.px(inset);
     }
@@ -505,15 +568,105 @@ fn tx_row(
             ),
     )
     .child(
-        text(format!(
-            "{}{} {}",
-            if incoming { "+" } else { "−" },
-            model::format_amount(transfer.amount, transfer.asset.decimals(), 4),
-            transfer.asset.symbol()
-        ))
-        .font(TextStyle::new(13.0, 600.0))
-        .color(if incoming { t.ok } else { t.text }),
+        text(amount)
+            .font(TextStyle::new(13.0, 600.0))
+            .color(if incoming { t.ok } else { t.text }),
     )
+}
+
+/// One labelled value in the transfer dialog. The chip supplies its own copy control.
+fn detail_field(t: &AppTheme, label: impl Into<String>, value: El) -> El {
+    col()
+        .w_full()
+        .gap(6.0)
+        .child(
+            text(label.into())
+                .font(ui::MICRO)
+                .color(t.faint)
+                .text_case(TextCase::Uppercase),
+        )
+        .child(value)
+}
+
+/// The transfer detail dialog: the direction and amount, the full counterparty and hash, the
+/// time, and the explorer link. It is an overlay, so the home preview and the history list open
+/// the same one and keep their scroll position.
+pub fn tx_detail(
+    t: &AppTheme,
+    transfer: &model::Transfer,
+    created_at: i64,
+    network: Network,
+) -> El {
+    let incoming = transfer.incoming;
+    let direction = if incoming {
+        i18n::t("tx.received")
+    } else {
+        i18n::t("tx.sent")
+    };
+    let counterparty = if incoming {
+        i18n::t("tx.from")
+    } else {
+        i18n::t("tx.to")
+    };
+    let (status, status_color) = match transfer.confirmed {
+        Some(true) => (i18n::t("send.confirmed"), t.ok),
+        Some(false) => (i18n::t("send.reverted"), t.danger),
+        None => (i18n::t("send.pending"), t.faint),
+    };
+    let at = local_datetime(transfer.at.max(created_at));
+    let url = network.explorer_tx(&transfer.hash);
+    let children = vec![
+        text(t!("tx.title"))
+            .font(ui::HEADING)
+            .color(t.text)
+            .w_full()
+            .wrap(),
+        col()
+            .w_full()
+            .gap(2.0)
+            .child(text(direction).font(ui::CAPTION).color(t.muted))
+            .child(
+                text(signed_amount(transfer))
+                    .font(ui::TITLE)
+                    .color(if incoming { t.ok } else { t.text }),
+            )
+            .child(text(status).font(ui::CAPTION).color(status_color)),
+        ui::divider(t),
+        detail_field(
+            t,
+            counterparty,
+            ui::address_chip(t, &transfer.counterparty, false, "tx/address"),
+        ),
+        detail_field(
+            t,
+            t!("send.hash"),
+            ui::hash_chip(t, &transfer.hash, "tx/hash"),
+        ),
+        detail_field(
+            t,
+            t!("tx.time"),
+            text(at)
+                .font(ui::BODY)
+                .color(t.text)
+                .w_full()
+                .wrap_anywhere(),
+        ),
+        ui::nav_row_tx(
+            t,
+            "tx/explorer",
+            t!("send.view"),
+            None,
+            move |_s: &mut State, tx: &mut rune::Tx| {
+                let _ = tx.open_url(&url);
+            },
+        ),
+        ui::secondary(t, t!("common.close"), "tx/close", |s: &mut State| {
+            s.close_tx_detail()
+        }),
+    ];
+    ui::dialog(t, "tx-detail", t!("tx.title"), children, |s: &mut State| {
+        s.close_tx_detail()
+    })
 }
 
 fn activity_card(t: &AppTheme, transfers: &[model::Transfer], created_at: i64, now: i64) -> El {
@@ -1111,4 +1264,28 @@ fn signing_track(t: &AppTheme, phase: SignPhase) -> El {
         );
     }
     list
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_time;
+
+    /// The detail dialog shows the stored instant as a wall clock in the zone that applies, with
+    /// its offset, instead of a relative label. `at_offset` keeps the test independent of the
+    /// machine's own time zone.
+    #[test]
+    fn a_transfer_time_is_absolute_in_its_zone() {
+        assert_eq!(
+            format_time(rune::LocalTime::at_offset(0, 8 * 3600)),
+            "1970-01-01 08:00:00 UTC+08:00"
+        );
+        assert_eq!(
+            format_time(rune::LocalTime::at_offset(0, -(5 * 3600))),
+            "1969-12-31 19:00:00 UTC-05:00"
+        );
+        assert_eq!(
+            format_time(rune::LocalTime::at_offset(0, 5 * 3600 + 30 * 60)),
+            "1970-01-01 05:30:00 UTC+05:30"
+        );
+    }
 }

@@ -37,6 +37,8 @@ struct StoredTransfer {
     amount: String,
     at: i64,
     incoming: bool,
+    #[serde(default)]
+    confirmed: Option<bool>,
 }
 
 /// The app's own data directory: `~/.local/share/polygon-wallet` on Linux, the platform
@@ -139,6 +141,7 @@ fn transfer_to(transfer: &Transfer) -> StoredTransfer {
         amount: transfer.amount.to_string(),
         at: transfer.at,
         incoming: transfer.incoming,
+        confirmed: transfer.confirmed,
     }
 }
 
@@ -156,6 +159,7 @@ fn transfer_from(stored: StoredTransfer) -> Option<Transfer> {
         amount: stored.amount.parse().ok()?,
         at: stored.at,
         incoming: stored.incoming,
+        confirmed: stored.confirmed,
     })
 }
 
@@ -176,6 +180,7 @@ mod tests {
                 amount: 4,
                 at: 99,
                 incoming: true,
+                confirmed: Some(true),
             }],
         }
     }
@@ -189,6 +194,7 @@ mod tests {
         assert_eq!(loaded.name, "Daily");
         assert_eq!(loaded.balances, [1, 2, 3]);
         assert_eq!(loaded.transfers.len(), 1);
+        assert_eq!(loaded.transfers[0].confirmed, Some(true));
         assert_eq!(loaded.address, source.address);
     }
 

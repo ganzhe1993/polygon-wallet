@@ -594,6 +594,9 @@ pub struct State {
     pub activity_loaded: bool,
     pub history: HistoryState,
     history_task: Option<Receiver<HistoryResult>>,
+    /// The transfer shown in the detail dialog. It is an overlay on whatever screen opened it,
+    /// so closing it returns to the same place without rebuilding that screen.
+    pub tx_detail: Option<Transfer>,
     pub fees: Fees,
     pub syncing: bool,
     pub sync_failed: bool,
@@ -720,6 +723,7 @@ impl State {
             activity_loaded: false,
             history: HistoryState::default(),
             history_task: None,
+            tx_detail: None,
             fees: Fees::default(),
             syncing: false,
             sync_failed: false,
@@ -823,6 +827,10 @@ impl State {
 
     /// One step back, per screen.
     pub fn back(&mut self) {
+        // A dialog is the topmost thing on screen: back closes it before the page underneath.
+        if self.tx_detail.take().is_some() {
+            return;
+        }
         match self.screen {
             Screen::List => {}
             // The gate has no exit: without both secrets there is nothing to show.
@@ -1682,6 +1690,16 @@ impl State {
         self.load_wallets();
     }
 
+    /// Opens the transaction detail dialog. It is an overlay, not a screen: the row can be on
+    /// the home preview or in the paginated history and the page underneath stays where it was.
+    pub fn open_tx_detail(&mut self, transfer: Transfer) {
+        self.tx_detail = Some(transfer);
+    }
+
+    pub fn close_tx_detail(&mut self) {
+        self.tx_detail = None;
+    }
+
     /// Opens the paginated history for the selected wallet. The first page the home screen
     /// already fetched is the seed; if no read has landed yet, this fetches the first page so
     /// there is a cursor to continue from.
@@ -2106,6 +2124,7 @@ impl State {
                             amount,
                             at: now_ms(),
                             incoming: false,
+                            confirmed: None,
                         },
                     );
                     wallet.transfers.truncate(50);
@@ -2119,19 +2138,31 @@ impl State {
             }
             SendEvent::Receipt(success) => {
                 self.send.confirmed = Some(success);
-                if !success {
+                let hash = self.send.hash.clone();
+                if success {
+                    // The row inserted at broadcast was pending. The receipt is the chain's
+                    // answer, so mark it confirmed before the explorer indexes the transfer.
+                    if let Some(wallet) = self.wallet_mut() {
+                        if let Some(transfer) = wallet
+                            .transfers
+                            .iter_mut()
+                            .find(|transfer| transfer.hash.eq_ignore_ascii_case(&hash))
+                        {
+                            transfer.confirmed = Some(true);
+                        }
+                    }
+                } else {
                     // The optimistic row added at broadcast is wrong for a reverted transfer:
                     // Polygon kept the fee but moved no value, so it is not activity.
-                    let hash = self.send.hash.clone();
                     if let Some(wallet) = self.wallet_mut() {
                         wallet
                             .transfers
                             .retain(|transfer| !transfer.hash.eq_ignore_ascii_case(&hash));
                     }
-                    let address = self.wallet().map(|wallet| wallet.address.clone());
-                    if let Some(address) = address {
-                        self.save_wallet_soon(&address);
-                    }
+                }
+                let address = self.wallet().map(|wallet| wallet.address.clone());
+                if let Some(address) = address {
+                    self.save_wallet_soon(&address);
                 }
                 true
             }

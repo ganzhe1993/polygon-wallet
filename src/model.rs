@@ -129,6 +129,10 @@ pub struct Transfer {
     pub amount: u128,
     pub at: i64,
     pub incoming: bool,
+    /// Whether the chain has confirmed this transfer. Explorer pages only return mined
+    /// transfers, so they are `Some(true)`; our own broadcast is inserted as `None` until its
+    /// receipt arrives. A reverted transfer is removed, never stored as `Some(false)`.
+    pub confirmed: Option<bool>,
 }
 
 /// One single-signature account on Polygon mainnet.

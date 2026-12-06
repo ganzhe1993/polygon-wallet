@@ -139,6 +139,9 @@ const SCENES: &[(&str, fn(&mut State))] = &[
     ("history-empty", scene_history_empty),
     ("history-end", scene_history_end),
     ("history-error", scene_history_error),
+    ("tx-detail", scene_tx_detail),
+    ("tx-detail-ru", scene_tx_detail_ru),
+    ("tx-detail-hi", scene_tx_detail_hi),
     ("receive", scene_receive),
     ("send", scene_send),
     ("send-review", scene_send_review),
@@ -322,6 +325,27 @@ fn scene_history_error(s: &mut State) {
     s.history.failed = true;
 }
 
+fn scene_tx_detail(s: &mut State) {
+    scene_history(s);
+    if let Some(transfer) = s.wallets[0].transfers.first().cloned() {
+        s.open_tx_detail(transfer);
+    }
+}
+
+fn scene_tx_detail_ru(s: &mut State) {
+    let locale = i18n::index_of("ru").unwrap();
+    i18n::set_locale(locale);
+    s.locale = locale;
+    scene_tx_detail(s);
+}
+
+fn scene_tx_detail_hi(s: &mut State) {
+    let locale = i18n::index_of("hi").unwrap();
+    i18n::set_locale(locale);
+    s.locale = locale;
+    scene_tx_detail(s);
+}
+
 fn scene_receive(s: &mut State) {
     scene_home(s);
     s.open_receive();
@@ -345,6 +369,7 @@ fn scene_transfers(s: &mut State, count: usize) {
                 amount: (i as u128 + 1) * 10u128.pow(asset.decimals() as u32),
                 at: now - i as i64 * 3_600_000,
                 incoming: i % 2 == 0,
+                confirmed: Some(true),
             }
         })
         .collect();
@@ -1977,6 +2002,7 @@ mod tests {
             amount: 1_000_000_000_000_000,
             at: now - 60_000,
             incoming: true,
+            confirmed: Some(true),
         }];
         state.selected = Some(0);
         state.screen = Screen::Home;
@@ -1995,6 +2021,52 @@ mod tests {
         assert!(rt.presented("history/load-more").is_some());
     }
 
+    /// A transfer row is a button: it opens the same detail dialog from the home preview and the
+    /// history list, and the panel is centred at 90% of the phone's width (the app's `90vw`).
+    #[test]
+    fn tapping_a_transfer_opens_the_detail_dialog_centred_at_ninety_percent_width() {
+        let _locale = i18n::test_guard();
+        let mut rt = rt(State::with_fixtures());
+        scene_home_activity(&mut rt.state);
+        settle(&mut rt);
+        let key = rt
+            .elements()
+            .into_iter()
+            .filter_map(|element| element.key)
+            .find(|key| key.starts_with("home/tx/"))
+            .expect("a home transfer row");
+        tap(&mut rt, &key);
+        assert!(
+            rt.state.tx_detail.is_some(),
+            "the row opens the detail dialog"
+        );
+
+        let ([x, y, w, h], _) = rt.presented("tx-detail/panel").expect("the detail panel");
+        assert!((w - model::PHONE_W * 0.9).abs() < 0.5, "panel width {w}");
+        assert!(
+            (x - (model::PHONE_W - w) / 2.0).abs() < 0.5,
+            "panel is horizontally centred, x {x}"
+        );
+        assert!(
+            (y + h / 2.0 - model::PHONE_H / 2.0).abs() < 0.5,
+            "panel is vertically centred, y {y}, h {h}"
+        );
+        assert!(rt.presented("tx/address/copy").is_some());
+        assert!(rt.presented("tx/hash/copy").is_some());
+        assert!(rt.presented("tx/explorer").is_some());
+
+        // A press inside the panel is not an outside press: copying keeps it open.
+        tap(&mut rt, "tx/address/copy");
+        assert!(
+            rt.state.tx_detail.is_some(),
+            "copying the address does not dismiss the dialog"
+        );
+        assert!(rt.presented("toast").is_some(), "the copy reports itself");
+
+        tap(&mut rt, "tx/close");
+        assert!(rt.state.tx_detail.is_none(), "Close dismisses the dialog");
+    }
+
     #[test]
     fn history_loads_older_pages_until_the_cursor_is_exhausted() {
         let _locale = i18n::test_guard();
@@ -2008,6 +2080,7 @@ mod tests {
                 amount: 1_000,
                 at: now - i as i64 * 60_000,
                 incoming: i % 2 == 0,
+                confirmed: Some(true),
             })
             .collect();
         state.chain = std::sync::Arc::new(crate::chain::FakeChain {

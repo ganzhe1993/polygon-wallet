@@ -44,6 +44,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.screen == Screen::Home && s.wallet_detail.removing {
         phone = phone.child(remove_sheet(s, &t));
     }
+    if let Some(transfer) = s.tx_detail.as_ref() {
+        phone = phone.child(ui::home::tx_detail(
+            &t,
+            transfer,
+            s.wallet().map_or(0, |wallet| wallet.created_at),
+            s.network,
+        ));
+    }
 
     // A desktop window gets our own titlebar band above the phone, and the phone below keeps
     // its fixed 390 x 844 layout. The band's height also identifies the desktop shell before

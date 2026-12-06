@@ -368,6 +368,7 @@ impl LiveChain {
                         amount,
                         at,
                         incoming,
+                        confirmed: Some(true),
                     });
                 }
             }
@@ -700,6 +701,7 @@ fn parse_activity(value: &Value, address: &str) -> Vec<Transfer> {
                     .map(parse_timestamp)
                     .unwrap_or(0),
                 incoming,
+                confirmed: Some(true),
             })
         })
         .collect()
@@ -750,6 +752,7 @@ fn parse_token_activity(value: &Value, address: &str) -> Vec<Transfer> {
                     .map(parse_timestamp)
                     .unwrap_or(0),
                 incoming,
+                confirmed: Some(true),
             })
         })
         .collect()
@@ -964,6 +967,7 @@ mod tests {
             amount: 1,
             at,
             incoming: true,
+            confirmed: Some(true),
         };
         let sorted = sort_activity(vec![
             transfer("0xaa", 1),
@@ -990,6 +994,7 @@ mod tests {
         assert!(transfers[0].incoming);
         assert_eq!(transfers[0].amount, 1_000_000_000_000_000_000);
         assert_eq!(transfers[0].asset, Asset::Pol);
+        assert_eq!(transfers[0].confirmed, Some(true));
     }
 
     #[test]
