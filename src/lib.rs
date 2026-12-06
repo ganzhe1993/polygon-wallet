@@ -37,7 +37,7 @@ mod theme;
 mod ui;
 mod view;
 
-use app::{BackupStage, CreateStep, Phase, Screen, SendStage, State};
+use app::{BackupStage, CreateStep, Screen, SendStage, State};
 use model::{Asset, SignPhase};
 use rune::{App, AppSpec, TextEdit, WindowOptions};
 use zeroize::Zeroizing;
@@ -111,8 +111,7 @@ const SCENES: &[(&str, fn(&mut State))] = &[
     ("setup-cloud-account", scene_setup_cloud_account),
     ("create-name", scene_create_name),
     ("create-vault", scene_create_vault),
-    ("create-progress", scene_create_progress),
-    ("create-done", scene_create_done),
+    ("create-vault-working", scene_create_vault_working),
     ("home", scene_home),
     ("home-activity", scene_home_activity),
     ("history", scene_history),
@@ -209,15 +208,10 @@ fn scene_create_vault(s: &mut State) {
     s.create.step = CreateStep::Vault;
 }
 
-fn scene_create_progress(s: &mut State) {
-    scene_create_name(s);
-    s.create.step = CreateStep::Progress;
-    s.create.phases = [Phase::Done, Phase::Active];
-}
-
-fn scene_create_done(s: &mut State) {
-    scene_create_name(s);
-    s.create.step = CreateStep::Done;
+/// The key worker is running: the action reads "Working…" until the detail page opens.
+fn scene_create_vault_working(s: &mut State) {
+    scene_create_vault(s);
+    s.create.working = true;
 }
 
 fn scene_home(s: &mut State) {
@@ -493,10 +487,10 @@ mod tests {
         rt.settle_all();
     }
 
-    /// Steps frames until the create worker lands the wallet.
+    /// Steps frames until the create worker lands the wallet and opens its detail page.
     fn wait_create(rt: &mut Runtime<State>) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while rt.state.create.created.is_none() && std::time::Instant::now() < deadline {
+        while rt.state.create.working && std::time::Instant::now() < deadline {
             rt.frame(1.0 / 60.0);
         }
         rt.settle_all();
@@ -866,10 +860,9 @@ mod tests {
         );
 
         tap(&mut rt, "create/next");
-        assert_eq!(rt.state.create.step, CreateStep::Progress);
         wait_create(&mut rt);
-        tap(&mut rt, "create/next");
-        assert_eq!(rt.state.create.step, CreateStep::Done);
+        // Creating lands on the new wallet's detail page: no progress page, no success page.
+        assert_eq!(rt.state.screen, Screen::Home);
         assert_eq!(rt.state.wallets[0].name, "Ops");
     }
 
@@ -884,13 +877,9 @@ mod tests {
         rt.state.create.step = CreateStep::Vault;
         rt.frame(0.0);
         tap(&mut rt, "create/next");
-        assert_eq!(rt.state.create.step, CreateStep::Progress);
         wait_create(&mut rt);
-        tap(&mut rt, "create/next");
-        assert_eq!(rt.state.create.step, CreateStep::Done);
-        assert_eq!(rt.state.wallets[0].name, "Ops");
-        tap(&mut rt, "create/open");
         assert_eq!(rt.state.screen, Screen::Home);
+        assert_eq!(rt.state.wallets[0].name, "Ops");
         assert_eq!(rt.state.wallet().map(|w| w.name.as_str()), Some("Ops"));
     }
 
@@ -1227,33 +1216,6 @@ mod tests {
         assert_eq!(rt.state.screen, Screen::List);
         assert!(rt.state.selected.is_none());
         assert!(rt.presented("toast").is_some());
-    }
-
-    #[test]
-    fn the_wizard_can_leave_for_the_list_with_the_new_wallet_first() {
-        let _locale = i18n::test_guard();
-        let mut state = State::with_fixtures();
-        bind_password(&mut state);
-        let mut rt = rt(state);
-        let before = rt.state.wallets.len();
-        rt.state.start_create();
-        rt.state.create.name = TextEdit::new("Ops");
-        rt.state.create.step = CreateStep::Vault;
-        settle(&mut rt);
-        tap(&mut rt, "create/next");
-        wait_create(&mut rt);
-        tap(&mut rt, "create/next");
-        assert_eq!(rt.state.create.step, CreateStep::Done);
-        assert_eq!(rt.state.wallets.len(), before + 1);
-
-        tap(&mut rt, "create/wallets");
-        assert_eq!(rt.state.screen, Screen::List);
-        assert!(
-            rt.state.selected.is_none(),
-            "no wallet is being viewed on the list"
-        );
-        assert_eq!(rt.state.wallets[0].name, "Ops", "the new wallet is first");
-        assert_eq!(rt.state.wallets.len(), before + 1);
     }
 
     #[test]
@@ -1931,7 +1893,7 @@ mod tests {
 
         let vault = rt.state.vault.as_ref().expect("a platform vault");
         let cloud = rt.state.remote.as_ref().expect("a test cloud");
-        if rt.state.create.created.is_some() {
+        if rt.state.screen == Screen::Home {
             let address = rt.state.wallets[0].address.clone();
             assert!(crate::model::is_address(&address), "a real address");
             let master = crate::keys::master(&**vault, &**cloud)

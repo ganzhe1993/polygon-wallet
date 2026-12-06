@@ -65,8 +65,6 @@ impl Menu {
 pub enum CreateStep {
     Name,
     Vault,
-    Progress,
-    Done,
 }
 
 impl CreateStep {
@@ -76,25 +74,17 @@ impl CreateStep {
         match self {
             CreateStep::Name => 1,
             CreateStep::Vault => 2,
-            CreateStep::Progress | CreateStep::Done => 2,
         }
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Phase {
-    Pending,
-    Active,
-    Done,
 }
 
 pub struct CreateForm {
     pub step: CreateStep,
     pub name: TextEdit,
     pub error: Option<&'static str>,
-    /// `(key, address)`, as the progress screen lists them.
-    pub phases: [Phase; 2],
-    pub created: Option<usize>,
+    /// The key worker is generating and sealing the row. The vault step stays put and shows
+    /// "Working…" until it lands; there is no separate progress page.
+    pub working: bool,
 }
 
 impl Default for CreateForm {
@@ -103,8 +93,7 @@ impl Default for CreateForm {
             step: CreateStep::Name,
             name: TextEdit::new(""),
             error: None,
-            phases: [Phase::Pending, Phase::Pending],
-            created: None,
+            working: false,
         }
     }
 }
@@ -765,14 +754,10 @@ impl State {
                     self.reset_create();
                     self.screen = Screen::List;
                 }
-                CreateStep::Vault => self.create.step = CreateStep::Name,
-                CreateStep::Progress if self.create.created.is_none() => {
+                CreateStep::Vault if self.create.working => {
                     // The key worker is still running; leaving now would orphan its record.
                 }
-                CreateStep::Progress | CreateStep::Done => {
-                    self.reset_create();
-                    self.screen = Screen::List;
-                }
+                CreateStep::Vault => self.create.step = CreateStep::Name,
             },
             Screen::Home => {
                 self.selected = None;
@@ -1486,14 +1471,16 @@ impl State {
                 self.create.step = CreateStep::Vault;
             }
             CreateStep::Vault => {
+                if self.create.working {
+                    return;
+                }
                 self.create.error = None;
                 let name = self.create.name.text.trim().to_string();
                 let (Some(vault), Some(remote)) = (self.vault.clone(), self.remote.clone()) else {
                     self.create.error = Some("create.cloud_unavailable");
                     return;
                 };
-                self.create.phases = [Phase::Active, Phase::Active];
-                self.create.step = CreateStep::Progress;
+                self.create.working = true;
                 let (sender, receiver) = channel();
                 std::thread::spawn(move || {
                     let result = (|| {
@@ -1507,16 +1494,6 @@ impl State {
                     let _ = sender.send(event);
                 });
                 self.create_task = Some(receiver);
-            }
-            CreateStep::Progress => {
-                // The wallet exists once the worker landed it; Next only advances the screen.
-                if self.create.created.is_some() {
-                    self.create.step = CreateStep::Done;
-                }
-            }
-            CreateStep::Done => {
-                self.reset_create();
-                self.screen = Screen::Home;
             }
         }
     }
@@ -1532,32 +1509,23 @@ impl State {
                     balances: [0; 3],
                     transfers: Vec::new(),
                 };
+                // The wallet exists now, so there is no progress page to advance and no "ready"
+                // page to dismiss: the new account opens on its detail page immediately. If the
+                // user left the wizard while the worker ran, keep their screen and let the row
+                // appear first in the list instead of pulling them into the detail page.
                 self.wallets.insert(0, wallet);
-                self.selected = Some(0);
-                // A new wallet starts with no history cursor from the previously selected one.
-                self.activity_cursor = None;
-                self.activity_loaded = false;
-                self.history = HistoryState::default();
-                self.history_task = None;
-                self.create.created = Some(0);
-                self.create.phases = [Phase::Done, Phase::Done];
-                // The row reached the cloud inside the worker, before this event existed.
-                self.start_refresh();
+                let still_creating = self.screen == Screen::Create;
+                self.reset_create();
+                if still_creating {
+                    self.open_wallet(0);
+                }
             }
             CreateEvent::Failed(key) => {
+                self.create.working = false;
                 self.create.error = Some(key);
-                self.create.phases = [Phase::Pending, Phase::Pending];
-                self.create.step = CreateStep::Vault;
             }
         }
         true
-    }
-
-    /// Leaves the wizard for the list without opening the new wallet, which is already first.
-    pub fn create_to_list(&mut self) {
-        self.reset_create();
-        self.selected = None;
-        self.screen = Screen::List;
     }
 
     // -------------------------------------------------------------- send flow
@@ -2184,8 +2152,8 @@ impl State {
                     tx.wake_at(clock + 0.2);
                 }
                 Err(TryRecvError::Disconnected) => {
+                    self.create.working = false;
                     self.create.error = Some("create.vault_failed");
-                    self.create.phases = [Phase::Pending, Phase::Pending];
                     changed = true;
                 }
             }
@@ -2476,10 +2444,10 @@ mod tests {
         state.create.name = TextEdit::new("Ops");
         state.create.step = CreateStep::Vault;
         state.create_next();
-        assert_eq!(state.create.step, CreateStep::Progress);
+        assert!(state.create.working, "the vault step reports the worker");
 
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while state.create.created.is_none() && std::time::Instant::now() < deadline {
+        while state.create.working && std::time::Instant::now() < deadline {
             let Some(receiver) = state.create_task.take() else {
                 break;
             };
