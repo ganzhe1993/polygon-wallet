@@ -173,5 +173,9 @@ if ($failed -gt 0) {
 }
 
 Write-Host "完成：删除 $removed 项，$missing 项本来就不存在。"
+if ($removed -eq 0 -and -not $All) {
+    Write-Host "当前版本的两项凭据本来就不在钥匙库里；如果还留着旧版本的记录（@app-master、0x 地址），加 -All 删除。"
+    exit 0
+}
 Write-Host "下一次启动 Polygon Wallet 会进入设置页。"
 exit 0
