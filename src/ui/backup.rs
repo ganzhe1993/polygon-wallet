@@ -16,7 +16,7 @@ use crate::app::{BackupStage, State};
 use crate::backup;
 use crate::i18n;
 use crate::t;
-use crate::theme::AppTheme;
+use crate::theme::{AppTheme, metrics};
 use crate::ui::{self, icons};
 
 pub fn backup(s: &State, t: &AppTheme) -> El {
@@ -223,7 +223,41 @@ fn qr_stage(s: &State, t: &AppTheme, items: &mut Vec<El>) {
                 ),
         );
         if let Some(wallet) = s.wallet() {
-            items.push(ui::address_chip(t, &wallet.address, false, "backup/address"));
+            // The code holds the key; this block holds the address, so it names the wallet and
+            // labels the value. Without the label a bare `0x…` under a page titled "Back up
+            // key" reads as the key itself (a key is `0x` + 64 hex, an address `0x` + 40).
+            items.push(
+                col()
+                    .key("backup/owner")
+                    .w_full()
+                    .gap(10.0)
+                    .padding(14.0)
+                    .radius(metrics::CARD_RADIUS)
+                    .fill(t.surface)
+                    .border(1.0, t.line)
+                    .child(
+                        text(wallet.name.clone())
+                            .key("backup/owner-name")
+                            .font(ui::LABEL)
+                            .color(t.text)
+                            .w_full()
+                            .truncate(),
+                    )
+                    .child(
+                        col()
+                            .key("backup/address-block")
+                            .w_full()
+                            .gap(6.0)
+                            .child(
+                                text(t!("backup.address_label"))
+                                    .key("backup/address-label")
+                                    .font(ui::MICRO)
+                                    .color(t.faint)
+                                    .text_case(rune::TextCase::Uppercase),
+                            )
+                            .child(ui::address_chip(t, &wallet.address, false, "backup/address")),
+                    ),
+            );
         }
         items.push(ui::footer([ui::secondary(
             t,

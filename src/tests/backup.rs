@@ -55,6 +55,17 @@ fn the_backup_qr_shows_the_vault_key_and_forgets_it_on_exit() {
         crate::ui::qr_cells(&hex).dark.len() > 100,
         "the key fills a scannable matrix"
     );
+    // The page names the wallet the key belongs to and labels the address under the code, so
+    // the `0x…` line is never read as the private key itself.
+    let name = rt.state.wallet().map(|w| w.name.clone()).unwrap_or_default();
+    let shown = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("backup/owner-name"))
+        .and_then(|e| e.text.or(e.label));
+    assert_eq!(shown.as_deref(), Some(name.as_str()));
+    assert!(rt.presented("backup/address-label").is_some());
+    assert!(rt.presented("backup/address").is_some());
 
     tap(&mut rt, "backup/qr-done");
     assert!(
