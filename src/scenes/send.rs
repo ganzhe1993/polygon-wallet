@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::*;
+use crate::i18n;
 use crate::model::*;
 use rune::TextEdit;
 
@@ -50,6 +51,21 @@ pub(crate) fn scene_send_error(s: &mut State) {
     scene_send_review(s);
     s.send.stage = SendStage::Failed(model::SendFailure::Broadcast);
     s.send.phase = SignPhase::Broadcast;
+}
+
+/// The coin page with one cap filled, so the order rows, the field state and the Max switch
+/// are all visible in one snapshot.
+pub(crate) fn scene_send_settings(s: &mut State) {
+    scene_send(s);
+    s.open_send_settings();
+    s.send_settings.limits[Asset::Usdt.index()] = TextEdit::new("500");
+}
+
+pub(crate) fn scene_send_settings_ru(s: &mut State) {
+    let locale = i18n::index_of("ru").unwrap();
+    i18n::set_locale(locale);
+    s.locale = locale;
+    scene_send_settings(s);
 }
 
 /// The scanner without a real device: the live app turns capture on in `on_ready`, which a

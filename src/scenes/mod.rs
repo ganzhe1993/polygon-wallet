@@ -45,6 +45,8 @@ pub(crate) const SCENES: &[Scene] = &[
     ("send-signing", send::scene_send_signing),
     ("send-sent", send::scene_send_sent),
     ("send-error", send::scene_send_error),
+    ("send-settings", send::scene_send_settings),
+    ("send-settings-ru", send::scene_send_settings_ru),
     ("scan", send::scene_scan),
     ("home-rename", home::scene_home_rename),
     ("home-remove", home::scene_home_remove),

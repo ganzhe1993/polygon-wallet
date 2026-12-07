@@ -100,6 +100,7 @@ impl State {
             bottom_offset: self.layout.bottom_offset,
             cf_account: self.cf_account.clone(),
             cf_database: self.cf_database.clone(),
+            send: self.send_settings_data(),
         };
         if let Some(tx) = self.persist_channel() {
             let _ = tx.send(Persist::Prefs(prefs));
@@ -141,5 +142,6 @@ impl State {
         self.layout.bottom_offset = LayoutField::BottomOffset.clamp(prefs.bottom_offset);
         self.cf_account = prefs.cf_account.clone();
         self.cf_database = prefs.cf_database.clone();
+        self.apply_send_settings(&prefs.send);
     }
 }

@@ -1,7 +1,7 @@
 use rune::{El, TextStyle, col, el, row, text};
 use crate::app::State;
 use crate::i18n;
-use crate::model::{Asset, SignPhase};
+use crate::model::SignPhase;
 use crate::t;
 use crate::theme::AppTheme;
 use crate::ui::{self, icons};
@@ -89,7 +89,7 @@ pub(super) fn asset_picker(s: &State, t: &AppTheme) -> El {
         .padding(4.0)
         .radius(14.0)
         .fill(t.surface);
-    for asset in Asset::ALL {
+    for asset in s.send_asset_order() {
         let selected = s.send.asset == asset;
         track = track.child(
             row()
@@ -118,6 +118,29 @@ pub(super) fn asset_picker(s: &State, t: &AppTheme) -> El {
         );
     }
     track
+}
+
+/// The send page's coin-settings entry, beside the selector. A page rather than a dialog: the
+/// order is something to drag and the caps are three fields, neither of which fits over the
+/// amount form without hiding it.
+pub(super) fn edit_assets(t: &AppTheme) -> El {
+    let label = t!("send.edit");
+    row()
+        .key("send/edit")
+        .role("button")
+        .label(label)
+        .help(label)
+        .focusable(true)
+        .size(46.0, 46.0)
+        .radius(12.0)
+        .center()
+        .fill(t.surface_2)
+        .border(1.0, t.line)
+        .hover(t.surface)
+        .press(t.line)
+        .motion(rune::tok::motion::SNAPPY)
+        .on_press(|s: &mut State| s.open_send_settings())
+        .child(icons::pencil(16.0, t.muted))
 }
 
 pub(super) fn signing_track(t: &AppTheme, phase: SignPhase) -> El {

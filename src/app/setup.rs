@@ -311,6 +311,7 @@ impl State {
                 self.screen = Screen::List;
                 self.persist_prefs();
                 self.load_wallets();
+                self.refresh_send_settings();
             }
             SetupEvent::Failed(key) => {
                 if key == "cloud.err_account" {

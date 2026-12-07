@@ -16,6 +16,10 @@
 //! Sealed records are hex text, because the REST `params` array carries JSON scalars and a
 //! `BLOB` would need an encoding the endpoint does not document. Hex also makes a row legible
 //! in the dashboard, which is useful when debugging a sync by hand.
+//!
+//! The send preferences are one `meta` row (`send_settings`) sealed under the same master as a
+//! wallet profile. Unlike a wallet row they are read only at launch and after a save, never by
+//! the periodic wallet refresh: a cap typed on one device should not keep polling Cloudflare.
 
 
 mod d1;
@@ -79,6 +83,14 @@ pub trait Remote: Send + Sync {
 
     /// Stores the sealed master-key record. A newer revision replaces the old one.
     fn put_master(&self, record: &[u8]) -> Result<(), RemoteError>;
+
+    /// The sealed app-wide send preferences, or `None` before the first save. It is a single
+    /// `meta` row, separate from every wallet row, and it is read only at launch and after a
+    /// save, never by the wallet refresh path.
+    fn send_settings(&self) -> Result<Option<Vec<u8>>, RemoteError>;
+
+    /// Stores the sealed send preferences. A newer revision replaces the old one.
+    fn put_send_settings(&self, record: &[u8]) -> Result<(), RemoteError>;
 
     /// Every wallet row, in address order.
     fn wallets(&self) -> Result<Vec<Row>, RemoteError>;

@@ -371,6 +371,8 @@ fn a_reverted_transfer_is_not_kept_as_activity() {
     });
     state.open_wallet(0);
     state.open_send();
+    // The fixture funds POL, not the asset the picker opens on.
+    state.send.asset = Asset::Pol;
     state.send.to = TextEdit::new(State::TEST_RECIPIENT);
     state.send.amount = TextEdit::new("1");
     state.send.stage = SendStage::Review;

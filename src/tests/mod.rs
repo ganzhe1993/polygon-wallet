@@ -13,6 +13,7 @@ mod list;
 mod home;
 mod create;
 mod send;
+mod send_settings;
 mod backup;
 mod password;
 mod settings;

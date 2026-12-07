@@ -40,6 +40,7 @@ mod remote;
 mod scan;
 mod scenes;
 mod seal;
+mod send_order;
 mod store;
 mod theme;
 mod ui;

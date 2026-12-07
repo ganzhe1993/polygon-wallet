@@ -9,11 +9,13 @@ use crate::i18n;
 
 mod amount;
 mod send;
+mod send_settings;
 mod text;
 mod wallet;
 
 pub use amount::{amount_hint, format_amount, parse_amount};
 pub use send::{SendFailure, SignPhase};
+pub use send_settings::SendSettingsData;
 pub use text::{is_address, now_ms, relative_time, scan_address, short_address};
 pub use wallet::{Transfer, Wallet};
 
@@ -106,7 +108,14 @@ pub enum Asset {
 }
 
 impl Asset {
+    /// Canonical order, and the order of [`Wallet::balances`](crate::model::Wallet::balances).
+    /// This is an index, not a display choice: the send picker follows
+    /// [`SendSettingsData::order_assets`](crate::model::SendSettingsData::order_assets).
     pub const ALL: [Asset; 3] = [Asset::Pol, Asset::Usdt, Asset::Usdc];
+
+    /// The send picker's default order: USDT first and POL last. The user can drag the rows to
+    /// change it; this is only the starting point for a device that has no saved choice.
+    pub const DEFAULT_SEND_ORDER: [Asset; 3] = [Asset::Usdt, Asset::Usdc, Asset::Pol];
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -139,6 +148,11 @@ impl Asset {
             Asset::Usdt => 1,
             Asset::Usdc => 2,
         }
+    }
+
+    /// The asset whose [`index`](Self::index) is `index`, or `None` for a corrupt record.
+    pub fn from_index(index: usize) -> Option<Asset> {
+        Self::ALL.get(index).copied()
     }
 
     pub fn is_native(self) -> bool {

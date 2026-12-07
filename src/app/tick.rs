@@ -18,6 +18,7 @@ impl State {
         changed |= self.drain_setup(clock, tx);
         changed |= self.drain_load(clock, tx);
         changed |= self.drain_persist(clock);
+        changed |= self.drain_settings(clock, tx);
         changed |= self.drain_send(clock, tx);
         changed |= self.drain_receipts(clock, tx);
         changed |= self.drain_create(clock, tx);

@@ -142,6 +142,7 @@ fn stored_settings_apply_at_launch_and_are_clamped() {
         bottom_offset: -999.0,
         cf_account: "account".into(),
         cf_database: "database".into(),
+        ..crate::prefs::Prefs::default()
     });
     assert_eq!(state.locale, i18n::index_of("ru").expect("ru catalog"));
     assert_eq!(state.appearance, model::Appearance::Dark);

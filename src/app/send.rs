@@ -99,6 +99,9 @@ impl State {
         self.forget_backup();
         self.send_task = None;
         self.clear_send_form();
+        // The first coin in the saved order is the one the selector opens on, so "USDT first"
+        // is true of the selected tab as well as the row order.
+        self.send.asset = self.send_settings.order[0];
         self.screen = Screen::Send;
     }
 
@@ -113,25 +116,30 @@ impl State {
         {
             return Some("send.err_self");
         }
-        match model::parse_amount(&self.send.amount.text, self.send.asset.decimals()) {
-            None | Some(0) => Some("send.err_amount"),
-            Some(raw) if raw > self.balance(self.send.asset) => Some("send.err_amount"),
-            Some(raw) if self.send.asset.is_native() => {
-                // A native transfer pays its fee out of the same POL balance.
-                if raw.saturating_add(self.fee()) > self.balance(Asset::Pol) {
-                    Some("send.err_fee")
-                } else {
-                    None
-                }
-            }
-            Some(_) => {
-                if self.balance(Asset::Pol) < self.fee() {
-                    Some("send.err_fee")
-                } else {
-                    None
-                }
-            }
+        let Some(raw) = model::parse_amount(&self.send.amount.text, self.send.asset.decimals())
+        else {
+            return Some("send.err_amount");
+        };
+        if raw == 0 || raw > self.balance(self.send.asset) {
+            return Some("send.err_amount");
         }
+        // A saved cap is a hard ceiling for this coin: Max respects it, and typing past it is
+        // refused with its own message rather than the balance one.
+        if self
+            .send_asset_limit(self.send.asset)
+            .is_some_and(|limit| raw > limit)
+        {
+            return Some("send.err_limit");
+        }
+        if self.send.asset.is_native() {
+            // A native transfer pays its fee out of the same POL balance.
+            if raw.saturating_add(self.fee()) > self.balance(Asset::Pol) {
+                return Some("send.err_fee");
+            }
+        } else if self.balance(Asset::Pol) < self.fee() {
+            return Some("send.err_fee");
+        }
+        None
     }
 
     /// What the compose screen shows under the form. The screen never validates as the user
@@ -163,6 +171,10 @@ impl State {
         let mut raw = self.balance(self.send.asset);
         if self.send.asset.is_native() {
             raw = raw.saturating_sub(self.fee());
+        }
+        // The cap limits the amount itself, so it applies after the fee is reserved.
+        if let Some(limit) = self.send_asset_limit(self.send.asset) {
+            raw = raw.min(limit);
         }
         self.send.amount = TextEdit::new(model::format_amount(
             raw,

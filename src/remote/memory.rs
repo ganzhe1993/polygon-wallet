@@ -12,6 +12,7 @@ pub struct Memory {
 #[derive(Default)]
 struct MemoryInner {
     master: Option<Vec<u8>>,
+    send_settings: Option<Vec<u8>>,
     rows: std::collections::BTreeMap<String, (Vec<u8>, Vec<u8>)>,
     rev: u64,
 }
@@ -38,6 +39,20 @@ impl Remote for Memory {
 
     fn put_master(&self, record: &[u8]) -> Result<(), RemoteError> {
         self.inner.lock().expect("cloud lock").master = Some(record.to_vec());
+        Ok(())
+    }
+
+    fn send_settings(&self) -> Result<Option<Vec<u8>>, RemoteError> {
+        Ok(self
+            .inner
+            .lock()
+            .expect("cloud lock")
+            .send_settings
+            .clone())
+    }
+
+    fn put_send_settings(&self, record: &[u8]) -> Result<(), RemoteError> {
+        self.inner.lock().expect("cloud lock").send_settings = Some(record.to_vec());
         Ok(())
     }
 

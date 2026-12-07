@@ -70,6 +70,10 @@ impl State {
     pub fn after_ready(&mut self) {
         if self.ready && self.live() {
             self.load_wallets();
+            // The send settings are read once per launch. They are deliberately not part of
+            // `load_wallets`: a wallet refresh is periodic, and a settings record does not need
+            // to travel with it.
+            self.refresh_send_settings();
         }
     }
 }

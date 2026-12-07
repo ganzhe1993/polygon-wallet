@@ -1,4 +1,4 @@
-use rune::{Align, El, TextStyle, col, el, text};
+use rune::{Align, El, TextStyle, col, el, row, text};
 use crate::app::{SendStage, State};
 use crate::i18n;
 use crate::model;
@@ -19,7 +19,14 @@ pub fn send(s: &State, t: &AppTheme) -> El {
 
     match s.send.stage {
         SendStage::Compose => {
-            items.push(asset_picker(s, t));
+            items.push(
+                row()
+                    .w_full()
+                    .gap(8.0)
+                    .center_y()
+                    .child(asset_picker(s, t).grow(1.0).min_w(0.0))
+                    .child(edit_assets(t)),
+            );
             items.push(
                 text(i18n::tf(
                     "send.available",
@@ -66,7 +73,10 @@ pub fn send(s: &State, t: &AppTheme) -> El {
                             |s: &mut State| &mut s.send.amount,
                             model::amount_hint(),
                             false,
-                            Some(max_button(t)),
+                            // The coin page can hide the shortcut; the field itself stays.
+                            s.send_settings
+                                .show_max
+                                .then(|| max_button(t)),
                         ),
                     )),
             );

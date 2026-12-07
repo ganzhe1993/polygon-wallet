@@ -321,6 +321,37 @@ pub fn create_wallet(
     Ok(address)
 }
 
+/// The reserved record id for app-wide send preferences. It is bound as the AAD address so
+/// the settings record cannot be swapped with a wallet row (and vice versa).
+const SETTINGS_ID: &str = "app-settings";
+/// The slot name that separates the settings record from a wallet's key/profile records.
+const SETTINGS_SLOT: &str = "send";
+
+/// Seals and writes the send preferences into the one `send_settings` meta row.
+pub fn save_send_settings(
+    remote: &dyn Remote,
+    master: &[u8; 32],
+    settings: &crate::model::SendSettingsData,
+) -> Result<(), KeyError> {
+    let json = serde_json::to_vec(settings).map_err(|_| KeyError::Record)?;
+    let record = seal::seal_wallet(master, SETTINGS_ID, SETTINGS_SLOT, &json)?;
+    remote.put_send_settings(&record)?;
+    Ok(())
+}
+
+/// Opens the send preferences, or `None` in a database that has never saved them.
+pub fn load_send_settings(
+    remote: &dyn Remote,
+    master: &[u8; 32],
+) -> Result<Option<crate::model::SendSettingsData>, KeyError> {
+    let Some(record) = remote.send_settings()? else {
+        return Ok(None);
+    };
+    let plain = seal::open_wallet(master, SETTINGS_ID, SETTINGS_SLOT, &record)?;
+    let settings = serde_json::from_slice(&plain).map_err(|_| KeyError::Record)?;
+    Ok(Some(settings))
+}
+
 /// Opens one wallet key.
 pub fn wallet_key(
     remote: &dyn Remote,
@@ -418,6 +449,14 @@ mod tests {
 
         fn put_master(&self, _record: &[u8]) -> Result<(), RemoteError> {
             Err(RemoteError::Network)
+        }
+
+        fn send_settings(&self) -> Result<Option<Vec<u8>>, RemoteError> {
+            self.0.send_settings()
+        }
+
+        fn put_send_settings(&self, record: &[u8]) -> Result<(), RemoteError> {
+            self.0.put_send_settings(record)
         }
 
         fn wallets(&self) -> Result<Vec<crate::remote::Row>, RemoteError> {
@@ -619,6 +658,33 @@ mod tests {
 
         let key = wallet_key(&*cloud, &app_master, &address).unwrap();
         assert_eq!(evm::address_from_key(&key).unwrap(), address);
+    }
+
+    #[test]
+    fn send_settings_round_trip_as_one_sealed_meta_row() {
+        let vault = keystore::memory();
+        let cloud = crate::remote::memory();
+        bind(&*vault, &*cloud, PASSWORD).unwrap();
+        let app_master = master(&*vault, &*cloud).unwrap();
+        let settings = crate::model::SendSettingsData {
+            order: vec![1, 0, 2],
+            limits: vec!["2000000000000000000".into(), "1500000".into(), String::new()],
+            show_max: false,
+        };
+        save_send_settings(&*cloud, &app_master, &settings).unwrap();
+
+        let record = cloud.send_settings().unwrap().expect("one meta row");
+        let json = serde_json::to_vec(&settings).unwrap();
+        assert!(
+            !record.windows(json.len()).any(|window| window == json.as_slice()),
+            "the row is sealed, not the plain JSON"
+        );
+        assert_eq!(
+            load_send_settings(&*cloud, &app_master).unwrap(),
+            Some(settings)
+        );
+        // A record sealed for the app-settings id cannot open as a wallet profile or key.
+        assert!(crate::seal::open_wallet(&app_master, SETTINGS_ID, crate::seal::SLOT_KEY, &record).is_err());
     }
 
     #[test]

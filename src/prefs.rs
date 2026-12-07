@@ -1,5 +1,7 @@
-//! Preferences that are not wallet data: the chosen language, the bottom-bar layout and the
-//! non-secret half of the Cloudflare connection (account id and database id).
+//! Preferences that are not wallet data: the chosen language, the bottom-bar layout, the
+//! non-secret half of the Cloudflare connection (account id and database id), and the cache of
+//! the send picker's order, caps and Max shortcut (whose authoritative copy is one sealed D1
+//! `meta` row).
 //!
 //! They never hold key material: the password and the API token live in the system vault. The
 //! file is small and user-initiated, so it is written through the app's ordered writer rather
@@ -11,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::model::SendSettingsData;
 use crate::store;
 
 /// The handful of settings that should survive a restart.
@@ -34,6 +37,11 @@ pub struct Prefs {
     /// knows it, setup finds or creates the database again.
     #[serde(default)]
     pub cf_database: String,
+    /// The send picker's order, caps and Max shortcut. The same record is kept sealed in one
+    /// D1 `meta` row; this copy is the offline cache and the value drawn before the first cloud
+    /// answer.
+    #[serde(default)]
+    pub send: SendSettingsData,
 }
 
 fn default_bottom_h() -> f32 {
@@ -49,6 +57,7 @@ impl Default for Prefs {
             bottom_offset: 0.0,
             cf_account: String::new(),
             cf_database: String::new(),
+            send: SendSettingsData::default(),
         }
     }
 }
@@ -109,6 +118,11 @@ mod tests {
             bottom_offset: -4.0,
             cf_account: "023e105f4ecef8ad9ca31a8372d0c353".into(),
             cf_database: "8d2f7e2a-0000-4000-8000-000000000000".into(),
+            send: SendSettingsData {
+                order: vec![2, 0, 1],
+                limits: vec!["5".into(), "".into(), "1250000".into()],
+                show_max: false,
+            },
         };
         save_to(&path, &prefs).unwrap();
         assert_eq!(load_from(&path), prefs);

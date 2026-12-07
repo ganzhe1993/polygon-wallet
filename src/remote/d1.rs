@@ -292,6 +292,38 @@ impl Remote for D1 {
         Ok(())
     }
 
+    fn send_settings(&self) -> Result<Option<Vec<u8>>, RemoteError> {
+        let (rows, _) = self.query("SELECT v FROM meta WHERE k = 'send_settings'", &[])?;
+        match rows
+            .first()
+            .and_then(|row| row.get("v"))
+            .and_then(Value::as_str)
+        {
+            Some(text) => crate::evm::hex_decode(text)
+                .map(Some)
+                .ok_or(RemoteError::Api),
+            None => Ok(None),
+        }
+    }
+
+    fn put_send_settings(&self, record: &[u8]) -> Result<(), RemoteError> {
+        let (_, changes) = self.query(
+            "INSERT INTO meta (k, v, rev) VALUES ('send_settings', ?, ?) \
+             ON CONFLICT(k) DO UPDATE SET v = excluded.v, rev = excluded.rev \
+             WHERE excluded.rev > meta.rev",
+            &[
+                json!(crate::evm::hex_encode(record)),
+                json!(self.next_rev()),
+            ],
+        )?;
+        if changes == 0 {
+            // Another device saved newer settings. The caller reads the winning row back, so
+            // the local copy is replaced by the newer choice instead of silently winning.
+            return Err(RemoteError::Conflict);
+        }
+        Ok(())
+    }
+
     fn wallets(&self) -> Result<Vec<Row>, RemoteError> {
         let (rows, _) = self.query(
             "SELECT address, key_sealed, profile_sealed FROM wallet ORDER BY address",

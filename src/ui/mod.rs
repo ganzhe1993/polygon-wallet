@@ -16,5 +16,6 @@ pub mod list;
 pub mod lock;
 pub mod password;
 pub mod scan;
+pub mod send_settings;
 pub mod settings;
 pub mod setup;

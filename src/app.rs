@@ -31,6 +31,7 @@ mod password;
 mod persist;
 mod scan;
 mod send;
+mod send_settings;
 mod settings;
 mod setup;
 mod sync;
@@ -43,6 +44,7 @@ pub use home::{HistoryResult, HistoryState, RefreshResult};
 pub use lock::{LockStage, LockState};
 pub use password::{PasswordEvent, PasswordForm};
 pub use send::{SendEvent, SendForm, SendStage};
+pub use send_settings::SendSettings;
 pub use settings::{LayoutField, UiLayout};
 pub use setup::{LoadEvent, SetupEvent, SetupForm, SetupPassword, SetupStep};
 pub use wallets::WalletDetail;
@@ -65,6 +67,10 @@ pub enum Screen {
     History,
     Receive,
     Send,
+    /// The send picker's coin order, caps and Max shortcut, opened by the send screen's edit
+    /// button. A whole page, not a sheet: reordering has to be dragged and the caps are three
+    /// fields, which a dialog over the amount form cannot hold.
+    SendSettings,
     /// The camera/image scanner that fills the Send form's recipient.
     Scan,
     Backup,
@@ -119,6 +125,19 @@ pub struct State {
     pub now: i64,
     pub create: CreateForm,
     pub send: SendForm,
+    /// The send picker's saved order, caps and Max shortcut, plus its drag state.
+    pub send_settings: SendSettings,
+    pub send_order: crate::send_order::SendOrder,
+    /// The last cloud sync failure for the send settings, drawn only on their own page.
+    pub settings_error: Option<&'static str>,
+    /// One read/save of the send settings in flight.
+    settings_job: Option<send_settings::SettingsJob>,
+    /// Local edit count. A cloud answer for an older generation is ignored.
+    settings_generation: u64,
+    /// A local change has not reached the cloud yet.
+    settings_dirty: bool,
+    /// When a debounced cap edit should be saved; 0 means nothing is scheduled.
+    settings_due: f64,
     /// One camera/image QR scan at a time; the Send form owns the screen.
     pub scan: crate::scan::ScanState,
     /// Real capture is enabled only by the live app's `on_ready`. Headless scenes and
@@ -315,6 +334,13 @@ impl State {
             now,
             create: CreateForm::default(),
             send: SendForm::default(),
+            send_settings: SendSettings::default(),
+            send_order: crate::send_order::SendOrder::default(),
+            settings_error: None,
+            settings_job: None,
+            settings_generation: 0,
+            settings_dirty: false,
+            settings_due: 0.0,
             scan: crate::scan::ScanState::default(),
             camera_allowed: false,
             wallet_detail: WalletDetail::default(),
@@ -402,6 +428,11 @@ impl State {
 
     /// 底部大菜单的入口：总回到该菜单的默认页。
     pub fn show_menu(&mut self, menu: Menu) {
+        // Leaving the coin page by the bottom menu must still flush a pending debounce, just as
+        // its back button does.
+        if self.screen == Screen::SendSettings {
+            self.commit_send_settings();
+        }
         match menu {
             Menu::Wallet => self.show_wallet_list(),
             Menu::Settings => self.open_app_settings(),
@@ -448,6 +479,10 @@ impl State {
                 self.clear_send_form();
                 self.screen = Screen::Home;
                 self.start_refresh();
+            }
+            Screen::SendSettings => {
+                self.commit_send_settings();
+                self.screen = Screen::Send;
             }
             Screen::Scan => {
                 self.scan.stop();
