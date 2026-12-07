@@ -740,6 +740,27 @@ fn a_fast_scroll_reads_where_it_stops_not_every_row_it_passes() {
 }
 
 #[test]
+fn a_list_left_open_reads_the_cards_again_about_once_a_minute() {
+    let _locale = i18n::test_guard();
+    let (state, fake) = scene_list_of(12, Some([1_000_000, 2_000_000]));
+    let mut rt = rt(state);
+    wait_cards(&mut rt);
+    let entered = card_batches(&fake).len();
+    assert!(entered > 0, "the list was read once to begin with");
+
+    // Nothing new comes on screen, so only the periodic look can add a batch. One-second
+    // frames move the clock without spending sixty frames on a minute.
+    for _ in 0..62 {
+        rt.frame(1.0);
+    }
+    wait_cards(&mut rt);
+    assert!(
+        card_batches(&fake).len() > entered,
+        "a list left open re-reads the cards on screen"
+    );
+}
+
+#[test]
 fn flipping_between_the_list_and_settings_keeps_fresh_numbers() {
     let _locale = i18n::test_guard();
     let (state, fake) = scene_list_of(12, Some([1_000_000, 2_000_000]));

@@ -371,9 +371,10 @@ right.
   instead of every card it crosses. The card draws USDT and USDC only, so that is all the list
   reads: POL comes from the wallet's own `snapshot` when it is opened. Coming back to the list
   inside the 20 s freshness window reads nothing again, so flipping to Settings and back is not
-  a request per flip. A list refresh never writes the profile back to D1: that path costs an
-  Argon2id and two D1 round trips per wallet, for numbers the next launch re-reads anyway.
-  (`src/app/sync.rs`, `src/chain/live.rs`, `src/ui/list/card.rs`)
+  a request per flip, and a card that simply stays on screen is read again once a minute. A list
+  refresh never writes the profile back to D1: that path costs an Argon2id and two D1 round trips
+  per wallet, for numbers the next launch re-reads anyway. (`src/app/sync.rs`,
+  `src/chain/live.rs`, `src/ui/list/card.rs`)
 - **The QR is the raw key; the backup is a standard keystore.** Once the vault has opened the row,
   the QR contains `0x` + 64 hex and any EVM wallet can import it, so the screen must warn that
   anyone who sees it controls the wallet. The file path writes a standard Ethereum keystore v3 JSON
@@ -627,6 +628,9 @@ right.
   on a finding. It is a heuristic, not a substitute for a flushed frame budget.
 - Work that is not visible on frame 1 belongs in `on_ready` (or `State::default` for cheap locale
   detection) and lands with `Tx::instant()`; no network, disk or indexing in `view`/`poll`.
+- The wallet list's once-a-minute card read is the one timer-driven chain read: `poll` arms a
+  wake and starts a worker, so the frame never waits, and a pass that changes no number draws
+  nothing.
 - Reuse `El::virtual_rows` and `memo` instead of rebuilding a long list or a stable subtree; an
   idle window must not rebuild the tree just because `poll` ran.
 
@@ -744,6 +748,10 @@ a single rev only if it still matches that tree.
 - **D1 Time Travel restores a database to any minute in the last 30 days**, so a deleted row is
   not gone from Cloudflare. Say "removed", not "unrecoverable". (`developers.cloudflare.com` →
   D1 → Time Travel)
+- **A wake armed with `Tx::wake_at` survives the poll that set it.** Deadlines live in a sorted,
+  deduplicated `Vec<f64>` that is drained only when the clock reaches one, so a later poll that
+  arms nothing does not lose a future timer; re-arming the same deadline is a no-op.
+  (`crates/rune/src/runtime/motion/timer_wake.rs` → `insert_unkeyed_wake`, `drain`)
 - **`poll` runs before input and again after every non-`live_only` handler** (alternating with any
   input it queues, up to four follow-up rounds), so a handler's write is in the same frame's view.
   A `live_only` handler runs no follow-up poll; call `Tx::request_poll()` if the view reads the

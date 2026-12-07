@@ -213,6 +213,9 @@ pub struct State {
     /// The clock time the last on-screen report asked for a read. A fling keeps pushing it, so
     /// only the screen the scroll comes to rest on is read.
     card_rest: f64,
+    /// The next once-a-minute read of the cards on screen. It is the only wake the list asks
+    /// for while it sits idle, and it survives a visit to another screen.
+    card_wake: f64,
     /// A create worker (key generation + sealing) in flight.
     create_task: Option<Receiver<CreateEvent>>,
     /// A key reveal or file write in flight.
@@ -398,6 +401,7 @@ impl State {
             card_queue: VecDeque::new(),
             card_dirty: false,
             card_rest: 0.0,
+            card_wake: 0.0,
             create_task: None,
             backup_task: None,
             password_task: None,

@@ -19,6 +19,10 @@ const CARD_TTL: f64 = 20.0;
 /// of cards in a second; reading each one as it passes spends a request per card for numbers
 /// nobody ever sees.
 const CARD_REST: f64 = 0.2;
+/// How often a card that stays on screen is read again. The list is the one live surface in the
+/// app: without this, a number the user keeps looking at would never move. One wake a minute,
+/// and a wake that changes nothing draws nothing.
+const CARD_AGAIN: f64 = 60.0;
 
 /// One balance batch in flight: the addresses it covers, in order, and the worker's answer,
 /// one entry per address.
@@ -87,7 +91,8 @@ impl State {
     /// makes then instead of the ones the last visit left behind.
     ///
     /// The freshness stamps stay: looking at Settings and coming straight back is not a reason
-    /// to re-read numbers that are seconds old, and the window lets go on its own.
+    /// to re-read numbers that are seconds old, and the window lets go on its own. The periodic
+    /// deadline stays for the same reason: an overdue one reads the screen on the way back.
     pub(super) fn forget_visible_cards(&mut self) {
         self.card_visible.clear();
         self.card_dirty = false;
@@ -108,9 +113,10 @@ impl State {
         if !self.live() || self.card_visible.is_empty() {
             return;
         }
-        // Only a new on-screen report can make a card due: a card that stays visible is not
-        // re-read on a timer, so an idle list does no work at all.
-        if !self.card_dirty {
+        // A new on-screen report is the usual reason to look; the once-a-minute deadline is
+        // the other, so a card the user keeps looking at is not stale forever. The deadline is
+        // armed once and stays in Rune's wake list until it fires, so this pass can skip it.
+        if !self.card_dirty && clock < self.card_wake {
             return;
         }
         // Wait for the scroll to rest: a fling reports card after card, and only the screen
@@ -161,6 +167,10 @@ impl State {
                 self.card_queue.push_back(chunk);
             }
         }
+        // The next periodic look, whether or not this pass had anything to ask for: the list
+        // never keeps a frame alive, a wake is all it costs.
+        self.card_wake = clock + CARD_AGAIN;
+        tx.wake_at(self.card_wake);
         if !self.card_tasks.is_empty() {
             // The answer arrives on a worker thread: poll for it instead of blocking a frame.
             tx.wake_at(clock + 0.2);
