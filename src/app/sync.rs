@@ -54,7 +54,7 @@ impl State {
         if let Some(result) = refresh_done {
             self.refresh = None;
             self.syncing = false;
-            let visible = match result.snapshot {
+            let snapshot_applied = match result.snapshot {
                 Ok(snapshot) => {
                     if let Some(wallet) = self
                         .wallets
@@ -110,11 +110,11 @@ impl State {
             } else {
                 false
             };
-            if visible || activity_updated {
+            if snapshot_applied || activity_updated {
                 // Keep the saved profile current; the write happens off the UI thread.
                 self.save_wallet_soon(&result.address);
             }
-            changed |= visible || activity_updated;
+            changed |= snapshot_applied || activity_updated;
         } else if !refresh_connected {
             self.refresh = None;
             self.syncing = false;
