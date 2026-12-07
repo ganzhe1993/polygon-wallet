@@ -683,7 +683,7 @@ down **in the same session**. App-specific rules go in the section they belong t
 that do not go here, one line naming the file that proves them. Never write into
 `~/.cargo/git/checkouts/` (a Cargo cache; a rev bump deletes it); a framework fix follows
 **Framework fixes**. If a skill / workflow doc for Rune exists, update it too.
-Checked against `../rune` @ `7a7976a` (2026-12-07). The tree follows upstream `dev` and is
+Checked against `../rune` @ `dd91cc3` (2026-12-07). The tree follows upstream `dev` and is
 fast-forwarded every five hours, so re-verify these facts against the current head — one outlives
 a single rev only if it still matches that tree.
 
