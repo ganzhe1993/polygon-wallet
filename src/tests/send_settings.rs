@@ -109,6 +109,23 @@ fn a_cap_limits_the_amount_and_the_max_button() {
 }
 
 #[test]
+fn a_cap_keeps_its_value_across_a_language_change() {
+    let _locale = i18n::test_guard();
+    i18n::set_locale(0);
+    let mut state = State::with_fixtures();
+    state.send_settings.limits[Asset::Usdt.index()] = TextEdit::new("2.5");
+
+    let ru = i18n::index_of("ru").expect("ru catalog");
+    state.set_locale(ru);
+    assert_eq!(state.send_settings.limits[Asset::Usdt.index()].text, "2,5");
+    assert_eq!(state.send_asset_limit(Asset::Usdt), Some(2_500_000));
+
+    state.set_locale(0);
+    assert_eq!(state.send_settings.limits[Asset::Usdt.index()].text, "2.5");
+    assert_eq!(state.send_asset_limit(Asset::Usdt), Some(2_500_000));
+}
+
+#[test]
 fn typing_a_cap_saves_it_once_after_the_debounce() {
     let _locale = i18n::test_guard();
     i18n::set_locale(0);

@@ -1,4 +1,5 @@
 use super::{Appearance, Screen, State, Persist};
+use crate::model::{Asset, format_amount, parse_amount};
 
 /// 用户可调的底部导航栏布局。默认值等于当前 metrics，所以不动设置时界面与原来一致。
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -114,8 +115,28 @@ impl State {
     }
 
     pub fn set_locale(&mut self, index: usize) {
+        // A cap field is display text in the current locale's separators, while the saved value
+        // is base units. Read it before the switch and redraw it afterwards, so changing the
+        // language never turns a valid cap into unparsable text. Invalid text is left as typed.
+        let old_text: [String; 3] =
+            std::array::from_fn(|i| self.send_settings.limits[i].text.clone());
+        let caps: [Option<u128>; 3] = std::array::from_fn(|i| {
+            Asset::from_index(i)
+                .and_then(|asset| parse_amount(&old_text[i], asset.decimals()))
+        });
         self.locale = index.min(crate::i18n::NATIVE_NAMES.len() - 1);
         crate::i18n::set_locale(self.locale);
+        for asset in Asset::ALL {
+            let text = match caps[asset.index()] {
+                Some(raw) => format_amount(
+                    raw,
+                    asset.decimals(),
+                    asset.decimals() as usize,
+                ),
+                None => old_text[asset.index()].clone(),
+            };
+            self.send_settings.limits[asset.index()] = rune::TextEdit::new(text);
+        }
         self.persist_prefs();
     }
 
