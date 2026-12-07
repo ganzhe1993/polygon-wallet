@@ -231,6 +231,10 @@ fn cloud_error_card(t: &AppTheme, error: Option<&'static str>) -> Option<El> {
     )
 }
 
+/// One height for the whole actions strip. The search box sets it, and the two buttons beside
+/// it match, so the row reads as one band instead of a field with small buttons floating in it.
+const ACTION_H: f32 = 36.0;
+
 /// The strip above the cards: New hugs the left edge, and the search box takes the rest.
 ///
 /// Its top inset is the same 10 pt the scrolling content keeps above its first card, so the
@@ -242,13 +246,16 @@ fn actions(s: &State, t: &AppTheme, k: &Kit) -> El {
         .gap(8.0)
         .center_y()
         .pt(10.0)
-        .child(ui::primary_icon(
-            t,
-            t!("list.new"),
-            "list/new",
-            rune::icon(&icons::PLUS, 17.0).color(t.on_brand),
-            |s: &mut State| s.start_create(),
-        ))
+        .child(
+            ui::primary_icon(
+                t,
+                t!("list.new"),
+                "list/new",
+                rune::icon(&icons::PLUS, 17.0).color(t.on_brand),
+                |s: &mut State| s.start_create(),
+            )
+            .h(ACTION_H),
+        )
         .child(search(s, k))
         .child(edit_button(s, t))
 }
@@ -273,7 +280,7 @@ fn edit_button(s: &State, t: &AppTheme) -> El {
         .label(label)
         .help(label)
         .focusable(true)
-        .size(30.0, 30.0)
+        .size(30.0, ACTION_H)
         .radius(10.0)
         .center()
         .hover_brightness(if t.dark { 1.12 } else { 0.96 })
@@ -292,7 +299,7 @@ fn search(s: &State, k: &Kit) -> El {
     TextInput::new(&s.search)
         .placeholder(t!("list.search_hint"))
         .label(t!("list.search"))
-        .height(36.0)
+        .height(ACTION_H)
         .width(None)
         .leading_icon(&icons::SEARCH)
         .leading_icon_size(14.0)
