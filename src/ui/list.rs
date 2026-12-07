@@ -246,18 +246,53 @@ fn actions(s: &State, t: &AppTheme, k: &Kit) -> El {
         .gap(8.0)
         .center_y()
         .pt(10.0)
-        .child(
-            ui::primary_icon(
-                t,
-                t!("list.new"),
-                "list/new",
-                rune::icon(&icons::PLUS, 17.0).color(t.on_brand),
-                |s: &mut State| s.start_create(),
-            )
-            .h(ACTION_H),
-        )
+        .child(soft_icon(
+            t,
+            t!("list.new"),
+            "list/new",
+            rune::icon(&icons::PLUS, 17.0).color(t.muted),
+            false,
+            |s: &mut State| s.start_create(),
+        ))
         .child(search(s, k))
         .child(edit_button(s, t))
+}
+
+/// One icon button for the strip beside the search box, so New and the mode switch read as the
+/// same control: a pale surface tile with a hairline border, never a solid brand block. `active`
+/// only warms that tile with the brand wash (reorder mode is the one on-state here), so the strip
+/// never grows a bright button that pulls the eye off the field.
+fn soft_icon<F>(
+    t: &AppTheme,
+    label: impl Into<String>,
+    key: &str,
+    glyph: El,
+    active: bool,
+    on: F,
+) -> El
+where
+    F: Fn(&mut State) + 'static,
+{
+    let base = el()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .size(30.0, ACTION_H)
+        .radius(10.0)
+        .center()
+        .hover_brightness(if t.dark { 1.12 } else { 0.96 })
+        .press_brightness(0.94)
+        .press_scale(0.94)
+        .motion(motion::SNAPPY)
+        .on_press(on)
+        .child(glyph);
+    if active {
+        base.fill(t.brand_soft)
+            .border(1.0, t.brand.alpha(if t.dark { 0.28 } else { 0.20 }))
+    } else {
+        base.fill(t.surface_2).border(1.0, t.line)
+    }
 }
 
 /// The mode switch after the search box: a pencil enters reorder mode, a check leaves it. The
@@ -270,29 +305,13 @@ fn edit_button(s: &State, t: &AppTheme) -> El {
         t!("list.edit")
     };
     let glyph = if editing {
-        icons::check(15.0, t.on_brand)
+        icons::check(15.0, t.brand)
     } else {
         icons::pencil(15.0, t.muted)
     };
-    let base = el()
-        .key("list/edit")
-        .role("button")
-        .label(label)
-        .help(label)
-        .focusable(true)
-        .size(30.0, ACTION_H)
-        .radius(10.0)
-        .center()
-        .hover_brightness(if t.dark { 1.12 } else { 0.96 })
-        .press_brightness(0.94)
-        .motion(motion::SNAPPY)
-        .on_press(|s: &mut State| s.toggle_list_edit())
-        .child(glyph);
-    if editing {
-        base.fill(t.brand).border(1.0, t.on_brand.alpha(0.16))
-    } else {
-        base.fill(t.surface_2).border(1.0, t.line)
-    }
+    soft_icon(t, label, "list/edit", glyph, editing, |s: &mut State| {
+        s.toggle_list_edit()
+    })
 }
 
 fn search(s: &State, k: &Kit) -> El {
