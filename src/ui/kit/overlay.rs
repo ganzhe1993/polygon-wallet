@@ -1,0 +1,98 @@
+use rune::{Color, El, col, el, text};
+use crate::app::{State};
+use crate::theme::{AppTheme};
+use super::typography::{HEADING, BODY_LH};
+
+pub fn sheet<F>(
+    t: &AppTheme,
+    title: impl Into<String>,
+    body: impl Into<String>,
+    content: Option<El>,
+    actions: Vec<El>,
+    on_dismiss: F,
+) -> El
+where
+    F: Fn(&mut State) + Clone + 'static,
+{
+    let dismiss = on_dismiss.clone();
+    let mut panel = col()
+        .key("sheet/panel")
+        .w_frac(0.9)
+        .gap(12.0)
+        .padding(20.0)
+        .pb(24.0)
+        .radius(24.0)
+        .fill(t.surface)
+        .border(1.0, t.line)
+        .shadow(0.0, 40.0, t.shadow)
+        // A press inside the panel is the dialog's, not a dismissal. Without this a tap on the
+        // body text, or on a control that is disabled, walks up to the scrim's on_dismiss.
+        .on_press(|_: &mut State| {})
+        .child(
+            text(title.into())
+                .font(HEADING)
+                .color(t.text)
+                .w_full()
+                .wrap(),
+        )
+        .child(
+            text(body.into())
+                .font(BODY_LH)
+                .color(t.muted)
+                .w_full()
+                .wrap(),
+        );
+    if let Some(content) = content {
+        panel = panel.child(content);
+    }
+    col()
+        .key("sheet")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .center()
+        .fill(Color::BLACK.alpha(0.45))
+        .on_press(move |s: &mut State| dismiss(s))
+        .child(panel.child(el().h(4.0)).children(actions))
+}
+
+/// A dialog whose body is a list of elements rather than a title and one paragraph, for content
+/// that needs its own rows (a transfer's amount, addresses, hash and actions). The panel is the
+/// modal surface, so Rune traps focus, hides the page underneath from assistive technology, and
+/// dismisses on Escape or an outside press; `on_dismiss` is the one way out.
+/// Keys: `{key}` (the scrim), `{key}/panel`.
+pub fn dialog<F>(
+    t: &AppTheme,
+    key: &str,
+    label: impl Into<String>,
+    children: Vec<El>,
+    on_dismiss: F,
+) -> El
+where
+    F: Fn(&mut State) + 'static,
+{
+    col()
+        .key(key)
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .center()
+        .fill(Color::BLACK.alpha(0.45))
+        .child(
+            col()
+                .key(format!("{key}/panel"))
+                .role("dialog")
+                .label(label.into())
+                .w_frac(0.9)
+                .gap(12.0)
+                .padding(20.0)
+                .pb(24.0)
+                .radius(24.0)
+                .fill(t.surface)
+                .border(1.0, t.line)
+                .shadow(0.0, 40.0, t.shadow)
+                .modal(true, on_dismiss)
+                .children(children),
+        )
+}
+
