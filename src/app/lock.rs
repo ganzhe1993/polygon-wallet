@@ -162,3 +162,34 @@ impl State {
     }
 
 }
+
+impl State {
+    pub(super) fn drain_lock(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+        let mut changed = false;
+
+        // The launch lock: one answer from the gate worker. While it runs, poll keeps waking so
+        // the answer lands even when nothing else is animating.
+        let mut lock_event = None;
+        let mut lock_connected = true;
+        if let Some(receiver) = &self.lock_task {
+            match receiver.try_recv() {
+                Ok(event) => lock_event = Some(event),
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => lock_connected = false,
+            }
+        }
+        if let Some(event) = lock_event {
+            self.apply_lock_event(event);
+            changed = true;
+        } else if !lock_connected {
+            self.lock_task = None;
+            self.lock.stage = LockStage::Denied;
+            self.lock.error = Some("lock.denied");
+            changed = true;
+        }
+        if self.lock_task.is_some() {
+            tx.wake_at(clock + 0.1);
+        }
+        changed
+    }
+}

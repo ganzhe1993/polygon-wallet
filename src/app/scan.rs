@@ -1,4 +1,5 @@
 use super::*;
+use crate::scan::{self, ScanEvent};
 
 impl State {
     /// Enter the scanner from the Send form. The form stays in Compose, so backing out keeps
@@ -64,4 +65,31 @@ impl State {
         true
     }
 
+}
+
+impl State {
+    pub(super) fn drain_scan(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+        let mut changed = false;
+
+        // Scanner: camera frames repaint through `Pixels`; a decoded payload or a camera
+        // failure lands through `Latest` and is drained here, on the UI thread.
+        if self.screen == Screen::Scan {
+            let (visible, event) = self.scan.poll();
+            changed |= visible;
+            match event {
+                Some(ScanEvent::Text(text)) => {
+                    changed |= self.apply_scan_text(&text, clock);
+                }
+                Some(ScanEvent::Error(key)) => {
+                    self.scan.fail(key);
+                    changed = true;
+                }
+                None => {}
+            }
+            if self.screen == Screen::Scan && self.scan.phase == scan::ScanPhase::Starting {
+                tx.wake_at(clock + 0.1);
+            }
+        }
+        changed
+    }
 }

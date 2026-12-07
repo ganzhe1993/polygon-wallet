@@ -148,3 +148,26 @@ impl State {
     }
 
 }
+
+impl State {
+    pub(super) fn drain_password(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+        let mut changed = false;
+
+        // Password worker: one setup/change at a time.
+        if let Some(receiver) = self.password_task.take() {
+            match receiver.try_recv() {
+                Ok(event) => changed |= self.apply_password_event(event, clock),
+                Err(TryRecvError::Empty) => {
+                    self.password_task = Some(receiver);
+                    tx.wake_at(clock + 0.2);
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.password_form.working = false;
+                    self.password_form.error = Some("password.failed");
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+}

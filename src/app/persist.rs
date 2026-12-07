@@ -164,3 +164,20 @@ impl State {
     }
 
 }
+
+impl State {
+    pub(super) fn drain_persist(&mut self, clock: f64) -> bool {
+        let mut changed = false;
+
+        // Background profile writes report only their failures.
+        let persist_failed = self
+            .persist_report
+            .as_ref()
+            .is_some_and(|reports| reports.try_iter().count() > 0);
+        if persist_failed {
+            self.show_toast("toast.cloud_failed", clock);
+            changed = true;
+        }
+        changed
+    }
+}

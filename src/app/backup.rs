@@ -288,3 +288,43 @@ impl State {
     }
 
 }
+
+impl State {
+    pub(super) fn drain_backup(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+        let mut changed = false;
+
+        // Backup worker: one reveal or one encrypted file write at a time.
+        let mut backup_events = Vec::new();
+        let mut backup_connected = true;
+        if let Some(receiver) = &self.backup_task {
+            loop {
+                match receiver.try_recv() {
+                    Ok(event) => backup_events.push(event),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        backup_connected = false;
+                        break;
+                    }
+                }
+            }
+        }
+        let had_event = !backup_events.is_empty();
+        for event in backup_events {
+            changed |= self.apply_backup_event(event);
+        }
+        if !backup_connected {
+            // The sender dropping after its last message is normal; only a channel that closed
+            // with no answer at all is a failed worker.
+            self.backup_task = None;
+            if !had_event {
+                self.backup.working = false;
+                self.backup.error = Some("backup.failed");
+                changed = true;
+            }
+        }
+        if self.backup_task.is_some() {
+            tx.wake_at(clock + 0.2);
+        }
+        changed
+    }
+}

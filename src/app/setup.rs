@@ -160,75 +160,6 @@ impl State {
         }
     }
 
-    /// Builds the cloud client from the token in the vault. Returns false when either half is
-    /// missing, which keeps the setup gate closed.
-    pub(super) fn attach_remote(&mut self) -> bool {
-        let Some(vault) = self.vault.clone() else {
-            return false;
-        };
-        let Ok(token) = keys::saved_token(&*vault) else {
-            return false;
-        };
-        let client = remote::open(token, &self.cf_account, &self.cf_database);
-        self.remote = Some(Arc::new(client) as Arc<dyn Remote>);
-        true
-    }
-
-    /// The first cloud read, from `on_ready` (headless runs skip it) or from Retry.
-    pub fn load_wallets(&mut self) {
-        let (Some(vault), Some(remote)) = (self.vault.clone(), self.remote.clone()) else {
-            self.cloud_error = Some("cloud.not_configured");
-            return;
-        };
-        self.loading = true;
-        self.cloud_error = None;
-        let (sender, receiver) = channel();
-        std::thread::spawn(move || {
-            let result = (|| {
-                let master = keys::master(&*vault, &*remote)?;
-                let mut wallets = Vec::new();
-                for row in remote.wallets()? {
-                    let profile = keys::open_profile(&master, &row.address, &row.profile)?;
-                    if let Some(wallet) = store::decode(&row.address, &profile) {
-                        wallets.push(wallet);
-                    }
-                }
-                Ok::<Vec<Wallet>, KeyError>(wallets)
-            })();
-            let event = match result {
-                Ok(wallets) => LoadEvent::Loaded(wallets),
-                Err(error) => LoadEvent::Failed(cloud_failure(error)),
-            };
-            let _ = sender.send(event);
-        });
-        self.load_task = Some(receiver);
-    }
-
-    pub(super) fn apply_load_event(&mut self, event: LoadEvent) -> bool {
-        self.load_task = None;
-        self.loading = false;
-        match event {
-            LoadEvent::Loaded(wallets) => {
-                self.wallets = wallets;
-                self.sort_wallets();
-                self.selected = None;
-                self.cloud_error = None;
-            }
-            LoadEvent::Failed(key) => {
-                self.cloud_error = Some(key);
-            }
-        }
-        true
-    }
-
-    /// Starts the first read on the frame after launch. A scene never reaches this: headless
-    /// runs skip `on_ready`, and every scene sets its own wallet list.
-    pub fn after_ready(&mut self) {
-        if self.ready && !self.is_scene {
-            self.load_wallets();
-        }
-    }
-
     /// Back to the password step: either the user is re-reading it, or the database said the
     /// password does not open the master it already holds.
     pub fn setup_back(&mut self) {
@@ -447,4 +378,48 @@ impl State {
         self.load_wallets();
     }
 
+}
+
+impl State {
+    pub(super) fn drain_setup(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+        let mut changed = false;
+
+        // The setup gate's one worker.
+        if let Some(receiver) = self.setup_task.take() {
+            match receiver.try_recv() {
+                Ok(event) => changed |= self.apply_setup_event(event),
+                Err(TryRecvError::Empty) => {
+                    self.setup_task = Some(receiver);
+                    tx.wake_at(clock + 0.2);
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.setup.working = false;
+                    self.setup.error = Some("cloud.err_network");
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
+    pub(super) fn drain_load(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+        let mut changed = false;
+
+        // The first cloud read, or a retry after a failure.
+        if let Some(receiver) = self.load_task.take() {
+            match receiver.try_recv() {
+                Ok(event) => changed |= self.apply_load_event(event),
+                Err(TryRecvError::Empty) => {
+                    self.load_task = Some(receiver);
+                    tx.wake_at(clock + 0.2);
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.loading = false;
+                    self.cloud_error = Some("cloud.err_network");
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
 }

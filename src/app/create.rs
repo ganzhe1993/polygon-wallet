@@ -130,3 +130,26 @@ impl State {
     }
 
 }
+
+impl State {
+    pub(super) fn drain_create(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+        let mut changed = false;
+
+        // Create worker: one key generation + sealing at a time.
+        if let Some(receiver) = self.create_task.take() {
+            match receiver.try_recv() {
+                Ok(event) => changed |= self.apply_create_event(event),
+                Err(TryRecvError::Empty) => {
+                    self.create_task = Some(receiver);
+                    tx.wake_at(clock + 0.2);
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.create.working = false;
+                    self.create.error = Some("create.vault_failed");
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+}

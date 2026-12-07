@@ -25,6 +25,7 @@ mod backup;
 mod create;
 mod home;
 mod list;
+mod load;
 mod lock;
 mod password;
 mod persist;
