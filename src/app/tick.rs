@@ -1,4 +1,5 @@
 use super::*;
+use crate::scan::{self, ScanEvent};
 
 impl State {
     /// Moves time forward: relative labels, the toast, the refresh and send workers. Returns true
@@ -27,7 +28,7 @@ impl State {
         changed
     }
 
-    fn restore_window(&mut self, tx: &mut rune::Tx) {
+    pub(super) fn restore_window(&mut self, tx: &mut rune::Tx) {
         // The phone frame is fixed: nothing may leave it maximized. The titlebar has no
         // maximize control, and this also undoes a titlebar double click the compositor honours.
         if tx.window_maximized() {
@@ -40,7 +41,7 @@ impl State {
         }
     }
 
-    fn age_clock(&mut self) -> bool {
+    pub(super) fn age_clock(&mut self) -> bool {
         // A scene is a fixture: it starts from a fixed instant and must not age while it is
         // drawn, or the same snapshot would print a different relative time (and tx detail
         // date) on every run. Live windows keep following the wall clock.
@@ -53,7 +54,7 @@ impl State {
         }
     }
 
-    fn drain_lock(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+    pub(super) fn drain_lock(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
         let mut changed = false;
 
         // The launch lock: one answer from the gate worker. While it runs, poll keeps waking so
@@ -82,14 +83,14 @@ impl State {
         changed
     }
 
-    fn wake_relative_times(&self, clock: f64, tx: &mut rune::Tx) {
+    pub(super) fn wake_relative_times(&self, clock: f64, tx: &mut rune::Tx) {
         if matches!(self.screen, Screen::List | Screen::Home | Screen::History) {
             // "3 minutes ago" ages on its own; one wake a minute keeps it honest without a loop.
             tx.wake_at(clock + 60.0);
         }
     }
 
-    fn drain_toast(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+    pub(super) fn drain_toast(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
         let mut changed = false;
 
         if self.toast.is_some() {
@@ -103,7 +104,7 @@ impl State {
         changed
     }
 
-    fn drain_scan(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+    pub(super) fn drain_scan(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
         let mut changed = false;
 
         // Scanner: camera frames repaint through `Pixels`; a decoded payload or a camera
@@ -128,7 +129,7 @@ impl State {
         changed
     }
 
-    fn drain_refresh(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+    pub(super) fn drain_refresh(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
         let mut changed = false;
 
         // Refresh: one answer at a time; partial data is still useful.
@@ -217,7 +218,7 @@ impl State {
         changed
     }
 
-    fn drain_history(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+    pub(super) fn drain_history(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
         let mut changed = false;
 
         // History: paginated reads for the History screen, separate from the home preview.
@@ -270,7 +271,7 @@ impl State {
         changed
     }
 
-    fn drain_setup(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+    pub(super) fn drain_setup(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
         let mut changed = false;
 
         // The setup gate's one worker.
@@ -291,7 +292,7 @@ impl State {
         changed
     }
 
-    fn drain_load(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+    pub(super) fn drain_load(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
         let mut changed = false;
 
         // The first cloud read, or a retry after a failure.
@@ -312,7 +313,7 @@ impl State {
         changed
     }
 
-    fn drain_persist(&mut self, clock: f64) -> bool {
+    pub(super) fn drain_persist(&mut self, clock: f64) -> bool {
         let mut changed = false;
 
         // Background profile writes report only their failures.
@@ -327,7 +328,7 @@ impl State {
         changed
     }
 
-    fn drain_send(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+    pub(super) fn drain_send(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
         let mut changed = false;
 
         // Send worker: drain every queued event, then keep waking while it is still signing.
@@ -357,7 +358,7 @@ impl State {
         changed
     }
 
-    fn drain_receipts(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+    pub(super) fn drain_receipts(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
         let mut changed = false;
 
         // Receipt checks: the chain's own answer for a row this device broadcast. This is what
@@ -384,7 +385,7 @@ impl State {
         changed
     }
 
-    fn drain_create(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+    pub(super) fn drain_create(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
         let mut changed = false;
 
         // Create worker: one key generation + sealing at a time.
@@ -405,7 +406,7 @@ impl State {
         changed
     }
 
-    fn drain_password(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+    pub(super) fn drain_password(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
         let mut changed = false;
 
         // Password worker: one setup/change at a time.
@@ -426,7 +427,7 @@ impl State {
         changed
     }
 
-    fn drain_backup(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+    pub(super) fn drain_backup(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
         let mut changed = false;
 
         // Backup worker: one reveal or one encrypted file write at a time.
