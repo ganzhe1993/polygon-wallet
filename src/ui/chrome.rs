@@ -71,6 +71,33 @@ fn window_button(
         .child(icon)
 }
 
+/// A round icon control with no caption: a 34-point disc that keeps a rest fill and a hairline
+/// outline, so the glyph stays legible against the page in both themes. Hover lifts the fill one
+/// step instead of introducing the disc on approach.
+fn icon_button(
+    t: &AppTheme,
+    key: &'static str,
+    label: impl Into<String>,
+    icon: El,
+    on: impl Fn(&mut State) + 'static,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label.into())
+        .focusable(true)
+        .size(34.0, 34.0)
+        .radius(17.0)
+        .center()
+        .fill(t.surface_2)
+        .border(1.0, t.line)
+        .hover(lighten(t.surface_2, t.dark))
+        .press(t.line_strong)
+        .motion(motion::SNAPPY)
+        .on_press(on)
+        .child(icon)
+}
+
 /// The screen's top bar: a back chevron, a title, and at most one trailing control.
 pub fn header(t: &AppTheme, title: impl Into<String>, back: bool, trailing: Option<El>) -> El {
     let mut bar = row()
@@ -81,22 +108,13 @@ pub fn header(t: &AppTheme, title: impl Into<String>, back: bool, trailing: Opti
         .gap(6.0)
         .px(metrics::PAD);
     if back {
-        bar = bar.child(
-            row()
-                .key("header/back")
-                .role("button")
-                .label(crate::i18n::t("common.back"))
-                .focusable(true)
-                .size(34.0, 34.0)
-                .radius(17.0)
-                .center()
-                .fill(t.surface_2)
-                .hover(lighten(t.surface_2, t.dark))
-                .press(t.line_strong)
-                .motion(motion::SNAPPY)
-                .on_press(|s: &mut State| s.back())
-                .child(icons::back(18.0, t.text)),
-        );
+        bar = bar.child(icon_button(
+            t,
+            "header/back",
+            crate::i18n::t("common.back"),
+            icons::back(18.0, t.text),
+            |s: &mut State| s.back(),
+        ));
     } else {
         bar = bar.child(el().w(6.0));
     }
