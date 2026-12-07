@@ -313,6 +313,7 @@ pub fn save(path: &Path, bytes: &[u8]) -> Result<(), BackupError> {
     let result = (|| {
         #[cfg(unix)]
         {
+            use std::io::Write;
             use std::os::unix::fs::OpenOptionsExt;
             let mut file = std::fs::OpenOptions::new()
                 .create(true)

@@ -42,6 +42,7 @@ why it is written that way so readers do not accidentally change it through not 
 脚本工具\启动钱包界面.cmd --scene home --snap C:\tmp\home.png   # headless picture
 ./android.sh --build-only --abi x86_64        # APK in target/android/polygon-wallet/x86_64/
 ./android.sh --abi x86_64                     # build + adb install + launch (needs ANDROID_HOME)
+脚本工具\安卓模拟器.cmd                     # Windows: start the emulator + build/install/launch
 cargo check --all-targets && cargo test       # must pass before any handoff
 cargo clippy --all-targets --no-deps -- -D warnings   # no warnings in this crate
 scripts/reset-app-state.sh                    # stop the app + clear its state dirs (clean manual run)
@@ -801,6 +802,19 @@ a single rev only if it still matches that tree.
 - **A private UI kit plus one public re-export layer keeps call sites stable.** `ui/mod.rs` is
   the only public path; `mod kit; mod chrome; pub use ...` means `ui::primary` is one item even
   though its body lives in `ui/kit/controls.rs`. (`src/ui/mod.rs`, `src/ui/kit/mod.rs`)
+
+- **`avdmanager create avd -k` wants the full package path.** The value is
+  `system-images;<api>;<tag>;<abi>`, not `<api>;<tag>;<abi>`; the short form fails with
+  "Package path is not valid. Valid system image paths are: ..." even though the image is
+  installed. (`脚本工具/android-emulator.ps1` → `Ensure-Avd`)
+- **On Windows, `bash` on PATH is usually WSL, and its paths do not exist for the SDK tools.**
+  The Android build must run under Git Bash (`%ProgramFiles%\Git\bin\bash.exe`, found from
+  `git.exe`), never the `WindowsApps` `bash.exe`; `android.sh` in turn needs the Windows
+  NDK prebuilt (`windows-x86_64`, `*-clang.cmd`) and the suffixed build-tools
+  (`aapt2.exe`, `d8.bat`, `apksigner.bat`). (`android.sh`, `脚本工具/安卓模拟器.cmd`)
+- **Windows PowerShell 5.1 reads a .ps1 as ANSI unless it starts with a UTF-8 BOM.** A script
+  with Chinese help text and no BOM prints mojibake; `android-emulator.ps1` keeps its console
+  output ASCII and carries a BOM for the help lines. (`脚本工具/android-emulator.ps1`)
 
 ## Pins
 
