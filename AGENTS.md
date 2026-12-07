@@ -300,8 +300,8 @@ right.
   fingerprint. Those three are blocking calls on a worker thread. Android's prompt is owned by
   the activity, so `src/gate/android.rs` reports `requests_from_ui`; `LockState` asks through
   `Tx::request_user_presence` from `tick` (the frame's `Tx` is the only route to the activity)
-  and applies the answer in `apply_user_presence`. That prompt is `BiometricPrompt` with device
-  credential fallback on API 28+, `KeyguardManager` on 26–27, and the manifest carries
+  and applies the answer in `apply_user_presence`. That prompt is `BiometricPrompt` on API 28+
+  (with the device-credential fallback), `KeyguardManager` on 26–27, and the manifest carries
   `USE_BIOMETRIC`. A `NeedsSetup` status blocks until the user turns the method on; only
   `Unsupported` — no API level, no enrolled method, or a host that cannot show the prompt —
   offers the password path. The gate is a presence check, not a key binding, and it stops a
@@ -706,8 +706,8 @@ a single rev only if it still matches that tree.
   for the administrator password; `fprintd-verify` is the fingerprint path and is tried first.
   (`src/gate/linux.rs`)
 - **Android user presence is a callback, not a blocking call.** `Tx::request_user_presence(
-  UserPresenceOptions, on_answer)` delivers `UserPresenceResult` later (`BiometricPrompt` with
-  device credential on API 28+, `KeyguardManager` on 26–27, `UserPresenceError::Unavailable` on
+  UserPresenceOptions, on_answer)` delivers `UserPresenceResult` later (`BiometricPrompt` on API 28+
+  with the device-credential fallback, `KeyguardManager` on 26–27, `UserPresenceError::Unavailable` on
   desktop, iOS and web), and a headless test drives it through `Runtime::resolve_user_presence`.
   The app cannot call it from a worker, so the lock and the send flow request it from `tick`
   (the frame's `Tx`) and apply the answer in `apply_user_presence` / `apply_send_presence`;
