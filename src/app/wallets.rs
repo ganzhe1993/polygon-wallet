@@ -1,4 +1,5 @@
-use super::*;
+use super::{TextEdit, Zeroizing, keys, Screen, State, HistoryState};
+use zeroize::Zeroize;
 
 /// 钱包详情页自己的临时表单：内联重命名与移除确认。没有独立的钱包设置页。
 ///

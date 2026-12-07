@@ -11,7 +11,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Duration;
 
 use rune::TextEdit;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 use crate::chain::{self, ActivityCursor, ActivityPage, Chain, ChainError, Fees, Snapshot};
 use crate::gate;

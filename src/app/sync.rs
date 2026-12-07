@@ -1,4 +1,4 @@
-use super::*;
+use super::{TryRecvError, channel, State, RefreshResult};
 
 impl State {
     /// Starts a balance/activity read for the selected wallet. Replacing a receiver drops the

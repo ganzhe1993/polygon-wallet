@@ -1,4 +1,4 @@
-use super::*;
+use super::{model, Screen, State, SendStage};
 use crate::scan::{self, ScanEvent};
 
 impl State {

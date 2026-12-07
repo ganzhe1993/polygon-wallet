@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    Arc, Receiver, Sender, channel, Duration, keys, KeyError, Vault, Wallet, Remote,
+    RemoteError, State,
+};
 
 /// One write handed to the persistence worker.
 ///

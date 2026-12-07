@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    Arc, channel, keys, KeyError, Wallet, remote, Remote, store, State, LoadEvent,
+    cloud_failure,
+};
 
 impl State {
     /// Builds the cloud client from the token in the vault. Returns false when either half is

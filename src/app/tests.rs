@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    TryRecvError, Duration, TextEdit, Zeroizing, keys, model, SignPhase, Screen, State,
+    SendStage, SetupEvent, SetupPassword, SetupStep,
+};
 
 /// Keys returned as data rather than written with the `t!` macro are invisible to
 /// `scripts/check-keys.py`; this proves each one resolves in the active catalog.

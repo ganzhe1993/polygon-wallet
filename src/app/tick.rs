@@ -1,4 +1,4 @@
-use super::*;
+use super::{Screen, State, now_ms};
 
 impl State {
     /// Moves time forward: relative labels, the toast, the refresh and send workers. Returns true

@@ -1,4 +1,5 @@
-use super::*;
+use super::{TryRecvError, channel, TextEdit, gate, keys, State};
+use zeroize::Zeroize;
 
 /// The launch lock. The system gate runs before any wallet screen is drawn; when the platform
 /// has no callable method, the typed app password takes its place.

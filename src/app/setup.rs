@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    TryRecvError, channel, TextEdit, Zeroizing, keys, Wallet, MIN_PASSWORD, Screen, State,
+    cloud_failure,
+};
+use zeroize::Zeroize;
 
 /// 设置页第一步的密码来源。库的三种状态对应三种做法，绝不混用。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
