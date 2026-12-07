@@ -10,6 +10,14 @@ pub(crate) fn scene_send(s: &mut State) {
     s.send.to = TextEdit::new(SCENE_RECIPIENT);
 }
 
+/// The compose form after Review was pressed with a bad recipient: the fields stay as typed
+/// and the message under them is the check's own.
+pub(crate) fn scene_send_invalid(s: &mut State) {
+    scene_send(s);
+    s.send.to = TextEdit::new("0xnot-an-address");
+    s.send.tried = true;
+}
+
 pub(crate) fn scene_send_review(s: &mut State) {
     scene_send(s);
     // 1 250.5 USDC in the active locale's separators, so the ru scene parses it too.

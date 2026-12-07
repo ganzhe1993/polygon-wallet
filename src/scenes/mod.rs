@@ -39,6 +39,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("tx-detail-hi", home::scene_tx_detail_hi),
     ("receive", home::scene_receive),
     ("send", send::scene_send),
+    ("send-invalid", send::scene_send_invalid),
     ("send-review", send::scene_send_review),
     ("send-auth", send::scene_send_auth),
     ("send-signing", send::scene_send_signing),

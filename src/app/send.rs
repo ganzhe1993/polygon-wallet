@@ -31,6 +31,9 @@ pub struct SendForm {
     pub prompt_open: bool,
     /// The send needs an asynchronous prompt; `tick` issues it once, from the frame's Tx.
     pub prompt_wanted: bool,
+    /// The user has pressed Review at least once for this form. Until then the screen stays
+    /// quiet; afterwards `send_hint` reports whatever is wrong so the error tracks the input.
+    pub tried: bool,
 }
 
 impl Default for SendForm {
@@ -45,6 +48,7 @@ impl Default for SendForm {
             confirmed: None,
             prompt_open: false,
             prompt_wanted: false,
+            tried: false,
         }
     }
 }
@@ -130,13 +134,14 @@ impl State {
         }
     }
 
-    /// What the compose screen shows under the form. Nothing until one field has input, so the
-    /// screen does not open in red; `send_problem` still gates Review either way.
+    /// What the compose screen shows under the form. The screen never validates as the user
+    /// types: nothing is drawn until Review has been pressed once, and from then on the message
+    /// follows the fields so a correction clears the error on its own.
     pub fn send_hint(&self) -> Option<&'static str> {
-        if self.send.to.text.trim().is_empty() && self.send.amount.text.trim().is_empty() {
-            None
-        } else {
+        if self.send.tried {
             self.send_problem()
+        } else {
+            None
         }
     }
 
@@ -176,7 +181,10 @@ impl State {
         model::parse_amount(&self.send.amount.text, self.send.asset.decimals()).unwrap_or(0)
     }
 
+    /// Review is the one place the form is checked: pressing it always evaluates the fields, so
+    /// a blocked attempt is what puts the message on screen.
     pub fn review_send(&mut self) {
+        self.send.tried = true;
         if self.send_problem().is_none() {
             self.send.stage = SendStage::Review;
         }

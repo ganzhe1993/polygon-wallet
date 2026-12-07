@@ -79,11 +79,13 @@ pub fn send(s: &State, t: &AppTheme) -> El {
                         .wrap(),
                 );
             }
+            // Review stays tappable while the form is incomplete: pressing it is what runs
+            // the check and shows the error under the fields.
             footer = Some(ui::footer([ui::primary(
                 t,
                 t!("send.review"),
                 "send/review",
-                s.send_problem().is_none(),
+                true,
                 |s: &mut State| s.review_send(),
             )]));
         }

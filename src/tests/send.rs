@@ -305,19 +305,44 @@ fn a_signed_send_reaches_sent_with_a_fake_chain() {
 }
 
 #[test]
-fn an_untouched_send_form_does_not_open_with_an_error() {
+fn the_send_form_shows_its_error_only_after_review_is_pressed() {
     let _locale = i18n::test_guard();
-    let mut state = State::with_fixtures();
-    state.open_send();
+    let mut rt = rt(State::with_fixtures());
+    scene_send(&mut rt.state);
     assert_eq!(
-        state.send_hint(),
+        rt.state.send_hint(),
         None,
         "the empty compose form stays quiet"
     );
-    // Review is still gated, and the hint appears once the form has input.
-    assert_eq!(state.send_problem(), Some("send.err_address"));
-    state.send.to = TextEdit::new(State::TEST_RECIPIENT);
-    assert_eq!(state.send_hint(), Some("send.err_amount"));
+
+    rt.state.send.to = TextEdit::new("0xnot-an-address");
+    settle(&mut rt);
+    assert_eq!(
+        rt.state.send_hint(),
+        None,
+        "typing does not turn the form red"
+    );
+    assert_eq!(rt.state.send_problem(), Some("send.err_address"));
+
+    tap(&mut rt, "send/review");
+    assert_eq!(
+        rt.state.send.stage,
+        SendStage::Compose,
+        "an invalid address is blocked at Review"
+    );
+    assert_eq!(
+        rt.state.send_hint(),
+        Some("send.err_address"),
+        "the press is what puts the message on screen"
+    );
+
+    rt.state.send.to = TextEdit::new(State::TEST_RECIPIENT);
+    settle(&mut rt);
+    assert_eq!(
+        rt.state.send_hint(),
+        Some("send.err_amount"),
+        "once shown, the message follows the fields"
+    );
 }
 
 #[test]
