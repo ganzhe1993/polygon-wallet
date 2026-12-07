@@ -99,12 +99,15 @@ src/ui/kit/      design system: typography, layout, controls, chips, qr, feedbac
 src/ui/chrome.rs titlebar, header, bottom menu, screen/frame, swipe-back and the gate wrapper
 src/ui/home.rs   wallet-home module root: dashboard, balance, receive, activity, detail, send
 src/ui/home/     the wallet screens and the send field widgets
-src/ui/*.rs      one file per screen group: list, create, scan, backup, settings, lock, setup,
+src/ui/list.rs   wallet-list module root: states, search, reorder mode
+src/ui/list/     the wallet card (card.rs)
+src/ui/*.rs      one file per screen group: create, scan, backup, settings, lock, setup,
                  password, guide, icons
 src/app.rs       module root: Screen/Menu/State/Default, shared accessors and type re-exports
 src/app/         tick plus one file per feature (lock, setup, list, create, home, send, scan,
                  backup, password, settings, wallets, persist, sync, load) and send/worker
-src/model.rs     pure types + formatting (no Rune types): Network, Asset, Wallet, amounts
+src/model.rs     pure-types module root: constants, Appearance, Network, Asset and the re-exports
+src/model/       amounts (locale number style), wallet records, send vocabulary, address/time helpers
 src/qr.rs        offline QR decode (PNG/JPEG or camera RGBA), no Rune types: the send scanner's codec
 src/scan.rs      one scan session: Pixels preview, Latest results, camera stop/start flags
 src/camera/      cross-target capture: nokhwa on desktop, AVFoundation on iOS, none on Android
@@ -113,8 +116,10 @@ src/keys.rs      the password envelope and wallet rows over the vault and the cl
 src/seal.rs      app-password envelope: Argon2id + XChaCha20-Poly1305; no Rune types
 src/backup.rs    standard Ethereum keystore v3 JSON export/read and destination; no Rune types
 src/evm.rs       secp256k1 address derivation, Keccak, RLP, EIP-1559 and ERC-20 calldata
-src/chain.rs     Polygon JSON-RPC: balances, nonce, fees, gas estimate, activity, broadcast, receipt
-src/remote.rs    the cloud store: Cloudflare D1 over its REST API, no worker
+src/chain.rs     chain seam: Fees/Snapshot/Receipt/Activity* types and the Chain trait
+src/chain/       live RPC client, Blockscout/log activity decoding, tx builder, test fake
+src/remote.rs    cloud-store root: RemoteError/Row/Remote trait and the re-exports
+src/remote/      the D1 REST client (one statement per request) and the in-memory test store
 src/store.rs     the wallet profile codec (name, cached balances and activity); no keys
 src/prefs.rs     remembered language, bottom-bar layout and the Cloudflare account/database ids
 src/theme.rs     AppTheme (dark/light), Kit, metrics, gradients
@@ -126,9 +131,10 @@ android/         AndroidManifest + launcher icons (package dev.polygon.wallet)
 android.sh       no-Gradle APK build / install / launch (mirrors rune's android-run.sh)
 ```
 
-The app and home screens use Rust's file+directory module form (`src/app.rs` +
-`src/app/`, `src/ui/home.rs` + `src/ui/home/`) so the old `app::X` / `home::X` paths stay
-valid. `impl State` is split across `src/app/<feature>.rs`; methods called from `tick` or a
+The app, home, list, model, chain and remote modules use Rust's file+directory form
+(`src/app.rs` + `src/app/`, and the same for `ui/home`, `ui/list`, `model`, `chain`,
+`remote`), with the root file re-exporting what the split-out files define, so the existing
+`app::X`, `home::X`, `model::X` and `chain::X` paths stay valid. `impl State` is split across `src/app/<feature>.rs`; methods called from `tick` or a
 sibling feature are `pub(super)`. The UI kit modules are private and `ui/mod.rs` re-exports
 them, so `ui::primary` and friends keep one public path.
 
