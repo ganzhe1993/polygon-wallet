@@ -1,6 +1,7 @@
 //! The real Polygon client: JSON-RPC across the public endpoints, Blockscout for activity, and
 //! the recent-log fallback when the explorer cannot answer.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -11,7 +12,8 @@ use crate::model::Asset;
 use super::activity::parse_quantity;
 use super::{ActivityCursor, ActivityPage, Chain, ChainError, Fees, Receipt, Snapshot};
 
-/// Public Polygon PoS RPC endpoints, tried in order. The first that answers wins.
+/// Public Polygon PoS RPC endpoints, rotated per request: a request starts at the next entry and
+/// falls back through the rest of the list.
 ///
 /// Every entry was checked to answer both a single call and the batch `snapshot` sends
 /// (`eth_getBalance` + `balanceOf` calls) on 2026-12-07. `polygon-rpc.com` (401, API key
@@ -26,6 +28,16 @@ const RPC_URLS: &[&str] = &[
     "https://polygon.drpc.org",
 ];
 
+/// The slot order one request uses: the rotation's current slot, then the rest in list order.
+///
+/// Every request advances the cursor, so a rate-limited or unreachable node costs one request
+/// in six instead of every request. The rest of the list still follows, so a single refusal
+/// gets an answer instead of failing the caller. Nothing remembers which endpoint answered:
+/// that "memory" is what a round robin is meant to replace.
+fn rotation(start: usize, len: usize) -> impl Iterator<Item = usize> {
+    (0..len).map(move |step| start.wrapping_add(step) % len.max(1))
+}
+
 /// Blockscout's public Explorer API, used for activity because a plain node has no address index.
 const BLOCKSCOUT: &str = "https://polygon.blockscout.com/api/v2";
 
@@ -34,6 +46,10 @@ pub struct LiveChain {
     agent: ureq::Agent,
     rpc: Vec<&'static str>,
     explorer: &'static str,
+    /// The slot the next request starts at. Rotation is the whole of this client's endpoint
+    /// memory: no health flag, no cooldown and no backoff, so each request spreads the load
+    /// without any state that could go stale.
+    next: AtomicUsize,
 }
 
 impl Default for LiveChain {
@@ -52,7 +68,13 @@ impl LiveChain {
             agent,
             rpc: RPC_URLS.to_vec(),
             explorer: BLOCKSCOUT,
+            next: AtomicUsize::new(0),
         }
+    }
+
+    /// The endpoint slots one request walks, starting at the rotation's current slot.
+    fn slots(&self) -> impl Iterator<Item = usize> + '_ {
+        rotation(self.next.fetch_add(1, Ordering::Relaxed), self.rpc.len())
     }
 
     fn post(&self, url: &str, body: &Value) -> Result<Value, ChainError> {
@@ -86,7 +108,7 @@ impl LiveChain {
     pub(crate) fn rpc_call(&self, method: &str, params: Value) -> Result<Value, ChainError> {
         let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
         let mut last = ChainError::new("no Polygon RPC endpoint configured");
-        for url in &self.rpc {
+        for url in self.slots().map(|index| self.rpc[index]) {
             match self.post(url, &body) {
                 Ok(value) => {
                     if let Some(error) = value.get("error") {
@@ -119,7 +141,7 @@ impl LiveChain {
                 .collect(),
         );
         let mut last = ChainError::new("no Polygon RPC endpoint configured");
-        for url in &self.rpc {
+        for url in self.slots().map(|index| self.rpc[index]) {
             match self.post(url, &body) {
                 Ok(value) => {
                     let Some(items) = value.as_array() else {
@@ -290,5 +312,31 @@ impl Chain for LiveChain {
         Ok(Some(Receipt {
             success: status != "0x0",
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rotation;
+
+    /// One request starts at the rotation's slot and walks the rest of the list from there.
+    #[test]
+    fn a_request_starts_at_the_next_slot_and_wraps() {
+        assert_eq!(rotation(0, 3).collect::<Vec<_>>(), vec![0, 1, 2]);
+        assert_eq!(rotation(1, 3).collect::<Vec<_>>(), vec![1, 2, 0]);
+        assert_eq!(rotation(2, 3).collect::<Vec<_>>(), vec![2, 0, 1]);
+        // The cursor is a plain counter, so it does not reset when it passes the end.
+        assert_eq!(rotation(7, 3).collect::<Vec<_>>(), vec![1, 2, 0]);
+    }
+
+    /// Consecutive requests get consecutive slots, which is the whole point of the rotation.
+    #[test]
+    fn consecutive_requests_move_to_the_next_endpoint() {
+        let chain = super::LiveChain::new();
+        let first: Vec<usize> = chain.slots().collect();
+        let second: Vec<usize> = chain.slots().collect();
+        assert_eq!(first[0], 0);
+        assert_eq!(second[0], 1);
+        assert_eq!(first.len(), second.len());
     }
 }
