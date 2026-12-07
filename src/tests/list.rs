@@ -761,6 +761,32 @@ fn a_list_left_open_reads_the_cards_again_about_once_a_minute() {
 }
 
 #[test]
+fn opening_a_wallet_and_coming_back_keeps_the_list_quiet() {
+    let _locale = i18n::test_guard();
+    let (state, fake) = scene_list_of(12, Some([1_000_000, 2_000_000]));
+    let mut rt = rt(state);
+    wait_cards(&mut rt);
+    let first = card_batches(&fake).len();
+    assert!(first > 0, "the list was read once to begin with");
+
+    // The wallet page has its own refresh; coming back re-reports every card, and the
+    // freshness window is what keeps that from reading the list again.
+    let address = rt.state.wallets[0].address.clone();
+    for _ in 0..3 {
+        tap(&mut rt, &format!("wallet/{address}"));
+        settle(&mut rt);
+        rt.state.back();
+        settle(&mut rt);
+    }
+    wait_cards(&mut rt);
+    assert_eq!(
+        card_batches(&fake).len(),
+        first,
+        "a wallet opened and closed three times reads the list once"
+    );
+}
+
+#[test]
 fn flipping_between_the_list_and_settings_keeps_fresh_numbers() {
     let _locale = i18n::test_guard();
     let (state, fake) = scene_list_of(12, Some([1_000_000, 2_000_000]));
