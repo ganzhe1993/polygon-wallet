@@ -13,9 +13,18 @@ pub(crate) fn scene_backup_options(s: &mut State) {
     s.backup_proceed();
 }
 
-pub(crate) fn scene_backup_qr_gate(s: &mut State) {
+/// The QR page while the vault is opening the sealed key.
+pub(crate) fn scene_backup_qr_working(s: &mut State) {
     scene_backup_options(s);
     s.backup.stage = BackupStage::Qr;
+    s.backup.working = true;
+}
+
+/// The QR page after the vault or the cloud refused the read.
+pub(crate) fn scene_backup_qr_failed(s: &mut State) {
+    scene_backup_options(s);
+    s.backup.stage = BackupStage::Qr;
+    s.backup.error = Some("backup.vault_unavailable");
 }
 
 /// The options page while the system gate's prompt is up.
@@ -31,7 +40,8 @@ pub(crate) fn scene_backup_gate_denied(s: &mut State) {
 }
 
 pub(crate) fn scene_backup_qr(s: &mut State) {
-    scene_backup_qr_gate(s);
+    scene_backup_qr_working(s);
+    s.backup.working = false;
     s.backup.secret = Some(Zeroizing::new(SCENE_BACKUP_KEY.to_string()));
 }
 

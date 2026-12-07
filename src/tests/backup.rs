@@ -38,13 +38,8 @@ fn the_backup_qr_shows_the_vault_key_and_forgets_it_on_exit() {
     state.backup_proceed();
     let mut rt = rt(state);
     tap(&mut rt, "backup/method-qr");
-    // The QR page opens only after the operating system has confirmed who is present.
+    // The gate's answer opens the page and reads the key in the same step: no second button.
     wait_backup(&mut rt, BackupStage::Qr);
-    assert!(
-        rt.presented("backup/qr").is_none(),
-        "the QR appears only after the vault answers"
-    );
-    tap(&mut rt, "backup/unlock-qr");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while rt.state.backup.secret.is_none() && std::time::Instant::now() < deadline {
         rt.frame(1.0 / 60.0);
@@ -195,7 +190,15 @@ fn an_asynchronous_system_prompt_authorizes_the_backup() {
     );
     rt.resolve_user_presence(Ok(())).unwrap();
     wait_backup(&mut rt, BackupStage::Qr);
-    assert!(rt.presented("backup/unlock-qr").is_some());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while rt.state.backup.secret.is_none() && std::time::Instant::now() < deadline {
+        rt.frame(1.0 / 60.0);
+    }
+    rt.settle_all();
+    assert!(
+        rt.presented("backup/qr").is_some(),
+        "the granted prompt shows the key without another step"
+    );
 }
 
 #[test]

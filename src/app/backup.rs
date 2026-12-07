@@ -197,8 +197,8 @@ impl State {
         self.backup_task = Some(receiver);
     }
 
-    /// Draws the page the gate has cleared. Only `request_backup_access` and scene fixtures
-    /// reach this; the QR still reads the key only when its own button is pressed.
+    /// Draws the page the gate has cleared. The QR reads the key in the same step: the gate
+    /// has just confirmed who is present, so a second "unlock" button would only ask again.
     fn enter_backup_stage(&mut self, target: BackupStage) {
         self.backup.pending = None;
         self.backup.prompt_open = false;
@@ -209,7 +209,11 @@ impl State {
         self.backup.picking = false;
         self.backup.secret = None;
         match target {
-            BackupStage::Qr | BackupStage::File => self.backup.stage = target,
+            BackupStage::Qr => {
+                self.backup.stage = BackupStage::Qr;
+                self.backup_show_qr();
+            }
+            BackupStage::File => self.backup.stage = BackupStage::File,
             // Only the two key-export pages are gated; the warning and options are not.
             BackupStage::Warning | BackupStage::Options => {}
         }
@@ -414,23 +418,25 @@ impl State {
             changed = true;
         }
 
-        // Backup worker: one reveal or one encrypted file write at a time.
+        // Backup worker: one gate check, one reveal or one encrypted file write at a time.
         let (events, connected) = drain_all(&mut self.backup_task);
         let had_event = !events.is_empty();
+        if !connected {
+            // Drop the dead receiver before the event runs: the gate's answer starts the QR
+            // page's key read, which must own the slot afterwards. The sender dropping after
+            // its last message is normal; only a channel that closed with no answer at all is
+            // a failed worker, and a gate check that died this way must not leave the options
+            // page waiting forever.
+            self.backup_task = None;
+        }
         for event in events {
             changed |= self.apply_backup_event(event);
         }
-        if !connected {
-            // The sender dropping after its last message is normal; only a channel that closed
-            // with no answer at all is a failed worker. A gate check that died this way must
-            // not leave the options page waiting forever.
-            self.backup_task = None;
-            if !had_event {
-                self.backup.working = false;
-                self.backup.pending = None;
-                self.backup.error = Some("backup.failed");
-                changed = true;
-            }
+        if !connected && !had_event {
+            self.backup.working = false;
+            self.backup.pending = None;
+            self.backup.error = Some("backup.failed");
+            changed = true;
         }
         if self.backup_task.is_some() {
             tx.wake_at(clock + 0.2);

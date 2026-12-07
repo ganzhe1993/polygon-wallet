@@ -384,8 +384,9 @@ right.
   other path. Both methods ask the platform `SystemGate` again before their page opens — the QR
   page and the file form — because each one hands out a copy of the key; a cancelled or refused
   unlock keeps the options page up with an error, and only a target whose gate is `Unsupported`
-  (already gated by the app password at launch) goes straight through.
-  (`src/app/backup.rs` → `request_backup_access`)
+  (already gated by the app password at launch) goes straight through. The QR page reads the key
+  on that same answer and paints the code: there is no second "unlock and show" step to press.
+  (`src/app/backup.rs` → `request_backup_access`, `enter_backup_stage`)
 - **A scanned QR fills one recipient, from a known encoding only.** The Send form's scanner
   accepts a plain `0x` address, an EIP-681 native payment (`ethereum:0x…@137?value=…`) and an
   EIP-681 ERC-20 transfer, where the recipient is the `address=` query value and never the token

@@ -6,8 +6,9 @@
 //! worker thread and never puts the key in the view at all.
 //!
 //! Both methods are behind the same system gate as a transfer: tapping either card asks the
-//! operating system who is present, and the page opens only after it answers. While that check
-//! runs (or after it was refused) the options page says so instead of moving on.
+//! operating system who is present, and the page opens only after it answers. The QR page then
+//! reads the key in that same step (there is no second confirm button); while the check runs, or
+//! after it was refused, the options page says so instead of moving on.
 
 use rune::{Align, El, col, el, row, text};
 
@@ -238,25 +239,16 @@ fn qr_stage(s: &State, t: &AppTheme, items: &mut Vec<El>) {
         return;
     }
 
-    // The QR payload is the raw key. The system vault is the gate, not a typed password: the
-    // worker opens the sealed row only after this button is pressed, and the key is dropped the
-    // moment the screen is left.
-    items.push(ui::notice(
-        t,
-        icons::alert(15.0, t.warn),
-        t!("backup.qr_gate"),
-    ));
+    // The system gate already passed, so the key read started with this page. Reaching this
+    // branch means that read failed (the vault or the cloud did not answer): say why and offer
+    // a retry, without a second confirmation step.
     if let Some(error) = s.backup.error {
         items.push(ui::notice(t, icons::alert(15.0, t.warn), i18n::t(error)));
     }
     items.push(ui::footer([
-        ui::primary(
-            t,
-            t!("backup.unlock_qr"),
-            "backup/unlock-qr",
-            !s.backup.working,
-            |s: &mut State| s.backup_show_qr(),
-        ),
+        ui::primary(t, t!("common.retry"), "backup/qr-retry", true, |s: &mut State| {
+            s.backup_show_qr()
+        }),
         ui::secondary(t, t!("common.cancel"), "backup/cancel", |s: &mut State| {
             s.backup_back()
         }),
