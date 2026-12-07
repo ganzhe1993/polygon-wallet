@@ -3,8 +3,9 @@ use super::{
     SendStage, SetupEvent, SetupPassword, SetupStep,
 };
 
-/// Keys returned as data rather than written with the `t!` macro are invisible to
-/// `scripts/check-keys.py`; this proves each one resolves in the active catalog.
+/// Keys returned as data rather than written with the `t!` macro are invisible to the
+/// translation-key test, which only reads literals; this proves each one resolves in the
+/// active catalog.
 #[test]
 fn every_dynamic_key_resolves() {
     let _guard = crate::i18n::test_guard();

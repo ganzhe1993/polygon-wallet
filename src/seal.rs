@@ -155,7 +155,7 @@ pub fn is_master_record(record: &[u8]) -> bool {
 /// Whether `record` starts like a sealed wallet key. Records are opened by
 /// [`open_wallet`], which checks the same magic; this predicate is for callers that only need
 /// to classify a row (and for the tests below).
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn is_wallet_record(record: &[u8]) -> bool {
     record.len() >= WALLET_HEADER + TAG_LEN
         && &record[..WALLET_MAGIC.len()] == WALLET_MAGIC

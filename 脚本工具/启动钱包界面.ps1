@@ -4,7 +4,7 @@
 #   启动钱包界面.cmd -Scene send            直接停在某个场景
 #   启动钱包界面.cmd -Release               优化构建（release）
 #   启动钱包界面.cmd -Watch                 保存即重建重开（需要 cargo-watch）
-#   启动钱包界面.cmd -Check                 三个门禁：check --all-targets + test + keys
+#   启动钱包界面.cmd -Check                 门禁：check --all-targets + test（含翻译 key）+ clippy
 #   启动钱包界面.cmd -List                  列出所有场景
 #   启动钱包界面.cmd -NoBuild               不编译，直接重开已有 exe
 #   启动钱包界面.cmd --scene home --snap C:\tmp\home.png --settle --scale 2   无窗口截图
@@ -105,19 +105,9 @@ if ($mode -eq 'check') {
     Say 'cargo test'
     & cargo test
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    # Skip the Microsoft Store python.exe alias: it exists on PATH but only opens the Store.
-    $python = $null
-    foreach ($name in 'python', 'python3', 'py') {
-        $cmd = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($cmd -and $cmd.Source -notmatch '\\WindowsApps\\') { $python = $cmd; break }
-    }
-    if ($python) {
-        Say 'scripts/check-keys.py'
-        & $python.Source scripts/check-keys.py
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    } else {
-        Say 'python not found - skipped scripts/check-keys.py'
-    }
+    Say 'cargo clippy --all-targets --no-deps -- -D warnings'
+    & cargo clippy --all-targets --no-deps -- -D warnings
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     Say 'all gates green'
     exit 0
 }

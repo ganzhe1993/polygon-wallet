@@ -32,18 +32,18 @@ why it is written that way so readers do not accidentally change it through not 
 ./dev.sh --scene send                         # open straight on a scene (still watched)
 ./dev.sh --scene home --snap /tmp/home.png    # headless picture, no window
 ./dev.sh --watch --check                      # re-run the gates on every save
-./dev.sh --check                              # the three gates: check --all-targets + test + keys
+./dev.sh --check                              # the gates: check + test (keys included) + clippy
 ./dev.sh --list                               # every scene name
 ./dev.sh --release                            # optimised build (needs features = ["tooling"] to snap)
 脚本工具\启动钱包界面.cmd                      # Windows: build + open the window (dev.sh --once)
 脚本工具\启动钱包界面.cmd -Watch               # Windows: rebuild + reopen on every save (cargo-watch)
 脚本工具\启动钱包界面.cmd -Scene send          # Windows: open straight on a scene
-脚本工具\启动钱包界面.cmd -Check               # Windows: the three gates
+脚本工具\启动钱包界面.cmd -Check               # Windows: the gates (check + test + clippy)
 脚本工具\启动钱包界面.cmd --scene home --snap C:\tmp\home.png   # headless picture
 ./android.sh --build-only --abi x86_64        # APK in target/android/polygon-wallet/x86_64/
 ./android.sh --abi x86_64                     # build + adb install + launch (needs ANDROID_HOME)
 cargo check --all-targets && cargo test       # must pass before any handoff
-python3 scripts/check-keys.py                 # every t!/tn! key exists in all 9 catalogs
+cargo clippy --all-targets --no-deps -- -D warnings   # no warnings in this crate
 scripts/reset-app-state.sh                    # stop the app + clear its state dirs (clean manual run)
 scripts/reset-vault.sh                        # delete the vault's app password + CF token (Linux/macOS)
 scripts/reset-vault.cmd                       # same on Windows; add -DryRun to preview
@@ -126,7 +126,7 @@ src/theme.rs     AppTheme (dark/light), Kit, metrics, gradients
 src/i18n.rs      t!/tn!/tf over the catalogs, process-wide locale, test_guard
 build.rs         locales/app/*.json → OUT_DIR/locales.rs; fails on a missing key or placeholder
 locales/app/     en (source + fallback), zh-CN, zh-TW, ko, ja, ru, es, pt, hi
-scripts/check-keys.py  code ↔ catalogs checker (run by ./dev.sh --check)
+src/tests/keys.rs      code ↔ catalogs checker (part of cargo test)
 android/         AndroidManifest + launcher icons (package dev.polygon.wallet)
 android.sh       no-Gradle APK build / install / launch (mirrors rune's android-run.sh)
 ```
@@ -452,9 +452,9 @@ right.
   by `every_key_the_model_builds_is_translated` in `src/model.rs`.
 - English (`locales/app/en.json`) is the source and the fallback: add the key there first, then
   to every other catalog. `build.rs` fails the build if a locale misses a key or has a different
-  set of `{{placeholders}}`; `scripts/check-keys.py` proves the **code** and the catalogs agree
-  (a `t!` naming a missing key, a placeholder that would reach the screen). `./dev.sh --check`
-  runs both.
+  set of `{{placeholders}}`; the translation-key test in `src/tests/keys.rs` proves the **code**
+  and the catalogs agree (a `t!` naming a missing key, a placeholder that would reach the
+  screen). `cargo test` runs both.
 - The locale is process-wide (`CURRENT`, an `AtomicUsize` in `src/i18n.rs`). Only
   `State::set_locale` and tests may switch it; every locale-sensitive test takes
   `i18n::test_guard()` first, or parallel tests interleave labels. Restore English at the end of
@@ -469,7 +469,7 @@ right.
   catalogs in the same change, not only in the string being edited.
 - Adding a language: copy `en.json` to `locales/app/<tag>.json`, translate every key, add the tag
   and its `NATIVE_NAMES` entry in `src/i18n.rs`, add `(tag, CONST)` to `LOCALES` in `build.rs`,
-  then run `cargo test && python3 scripts/check-keys.py`.
+  then run `cargo test` (the translation-key test is part of it).
 
 ## rune-kit
 

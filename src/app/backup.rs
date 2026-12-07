@@ -166,6 +166,11 @@ impl State {
         self.backup_task = Some(receiver);
     }
 
+    /// Marks the native Save dialog as open, so a second tap cannot ask for a second dialog.
+    pub fn begin_backup_pick(&mut self) {
+        self.backup.picking = true;
+    }
+
     /// The address whose key the save dialog is about. The password is read from the vault by
     /// the worker, so nothing secret is captured while the dialog is up.
     pub fn backup_begin_save(&mut self) -> Option<String> {
@@ -235,7 +240,7 @@ impl State {
             let result = match (keys::saved_password(&*vault), keys::master(&*vault, &*remote)) {
                 (Ok(password), Ok(master)) => match keys::wallet_key(&*remote, &master, &address) {
                     Ok(key) => {
-                        let blob = backup::encrypt(&*key, &address, &password);
+                        let blob = backup::encrypt(&key, &address, &password);
                         drop(key);
                         blob.and_then(|blob| backup::save(&path, &blob).map(|_| path.clone()))
                             .map_err(BackupFailure::Write)

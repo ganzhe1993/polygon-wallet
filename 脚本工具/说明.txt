@@ -9,7 +9,7 @@
   双击 启动钱包界面.cmd                构建并打开窗口
   启动钱包界面.cmd -Scene send         直接停在 send 场景
   启动钱包界面.cmd -Watch              保存即重建重开（需要 cargo-watch）
-  启动钱包界面.cmd -Check              三个门禁：cargo check --all-targets + test + keys
+  启动钱包界面.cmd -Check              门禁：cargo check --all-targets + test（含翻译 key）+ clippy
   启动钱包界面.cmd -List               列出所有场景
   启动钱包界面.cmd -Release            优化构建（release）
   启动钱包界面.cmd -NoBuild            不编译，直接重开已有 exe

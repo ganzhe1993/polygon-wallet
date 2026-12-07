@@ -1,7 +1,7 @@
 //! Building the EIP-1559 transaction for a transfer. Signing stays in the send worker.
 
 use crate::evm::{self, Eip1559Tx};
-use crate::model::Asset;
+use crate::model::{Asset, Network};
 
 use super::{ChainError, Fees};
 
@@ -28,7 +28,7 @@ pub fn build_transfer(
         (contract, 0, evm::erc20_transfer(&recipient, amount))
     };
     Ok(Eip1559Tx {
-        chain_id: evm::CHAIN_ID,
+        chain_id: Network::Mainnet.chain_id(),
         nonce,
         max_priority_fee_per_gas: fees.max_priority_fee(),
         max_fee_per_gas: fees.max_fee(),

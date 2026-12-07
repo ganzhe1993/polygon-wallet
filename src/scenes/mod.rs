@@ -1,8 +1,10 @@
 use crate::app::{LockStage, State};
 use crate::model;
 
+type Scene = (&'static str, fn(&mut State));
+
 /// Every screen and every state a screenshot should cover, with no network and no real vault.
-pub(crate) const SCENES: &[(&str, fn(&mut State))] = &[
+pub(crate) const SCENES: &[Scene] = &[
     ("list", list::scene_list),
     ("list-empty", list::scene_list_empty),
     ("list-loading", list::scene_list_loading),

@@ -1,8 +1,8 @@
 use super::{
     drain_all, Arc, Receiver, channel, Duration, TextEdit, Chain, gate, Vault, model,
-    Asset, SendFailure, SignPhase, Transfer, Remote, NATIVE_GAS, TOKEN_GAS, Screen, State,
-    now_ms,
+    Asset, SendFailure, SignPhase, Transfer, Remote, Screen, State, now_ms,
 };
+use crate::chain::{NATIVE_GAS, TOKEN_GAS};
 
 mod worker;
 
@@ -150,6 +150,26 @@ impl State {
 
     pub fn fee(&self) -> u128 {
         self.fees.max_fee().saturating_mul(self.gas_limit() as u128)
+    }
+
+    /// Fills the amount with the whole balance, less the network fee on the native asset. The
+    /// Max control belongs to the form, not the view: the view never does amount arithmetic.
+    pub fn set_max_amount(&mut self) {
+        let mut raw = self.balance(self.send.asset);
+        if self.send.asset.is_native() {
+            raw = raw.saturating_sub(self.fee());
+        }
+        self.send.amount = TextEdit::new(model::format_amount(
+            raw,
+            self.send.asset.decimals(),
+            self.send.asset.decimals() as usize,
+        ));
+    }
+
+    /// Switches the asset the form spends, clearing the amount typed for the old one.
+    pub fn pick_asset(&mut self, asset: Asset) {
+        self.send.asset = asset;
+        self.send.amount = TextEdit::new("");
     }
 
     pub fn send_amount_raw(&self) -> u128 {
@@ -377,11 +397,12 @@ impl State {
             }
             changed = true;
         }
-        if let Some(detail) = self.tx_detail.as_mut() {
-            if detail.hash.eq_ignore_ascii_case(hash) && detail.confirmed != Some(success) {
-                detail.confirmed = Some(success);
-                changed = true;
-            }
+        if let Some(detail) = self.tx_detail.as_mut()
+            && detail.hash.eq_ignore_ascii_case(hash)
+            && detail.confirmed != Some(success)
+        {
+            detail.confirmed = Some(success);
+            changed = true;
         }
         let mut settled = false;
         if let Some(wallet) = self.wallet_mut() {
@@ -390,11 +411,10 @@ impl State {
                     .transfers
                     .iter_mut()
                     .find(|transfer| transfer.hash.eq_ignore_ascii_case(hash))
+                    && transfer.confirmed != Some(true)
                 {
-                    if transfer.confirmed != Some(true) {
-                        transfer.confirmed = Some(true);
-                        settled = true;
-                    }
+                    transfer.confirmed = Some(true);
+                    settled = true;
                 }
             } else {
                 // A reverted transfer moved nothing, so it is not activity.

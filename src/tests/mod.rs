@@ -6,6 +6,7 @@ pub(crate) use rune::{Env, Runtime, TextEdit};
 pub(crate) use zeroize::Zeroizing;
 
 mod testkit;
+mod keys;
 mod layout;
 mod lock;
 mod list;

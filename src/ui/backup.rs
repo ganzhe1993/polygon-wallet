@@ -322,7 +322,7 @@ fn file_stage(s: &State, t: &AppTheme, items: &mut Vec<El>) {
             }
             .filter(t!("backup.filter_name"), &["json"])
             .add_to_recent(false);
-            s.backup.picking = true;
+            s.begin_backup_pick();
             tx.save_file(options, move |s: &mut State, result, _| match result {
                 Ok(Some(path)) => s.backup_save_to(&address, path),
                 Ok(None) => s.backup_save_cancelled(),

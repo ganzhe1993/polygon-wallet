@@ -286,11 +286,10 @@ impl LiveChain {
                     } else {
                         // A busy address can have dozens of distinct blocks; stop spending RPC
                         // calls on timestamps and let the relative label be approximate.
-                        let now = std::time::SystemTime::now()
+                        std::time::SystemTime::now()
                             .duration_since(std::time::UNIX_EPOCH)
                             .map(|d| d.as_millis() as i64)
-                            .unwrap_or(0);
-                        now
+                            .unwrap_or(0)
                     };
                     transfers.push(Transfer {
                         hash: hash.to_string(),

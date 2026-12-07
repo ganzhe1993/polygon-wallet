@@ -29,6 +29,8 @@ pub const PHONE_H: f32 = 844.0;
 /// Shortest window side that counts as a tablet: Android's `sw600dp` breakpoint, and below an
 /// iPad's shortest side (744). A phone turned sideways keeps this side short and stays a phone.
 pub const TABLET_MIN_SIDE: f32 = 600.0;
+/// Default height of the bottom menu, the starting point of the app settings slider.
+pub const DEFAULT_MENU_H: f32 = 70.0;
 
 // ------------------------------------------------------------- appearance
 
@@ -75,10 +77,10 @@ pub enum Network {
 }
 
 impl Network {
-    /// Kept as chain metadata for the backend seam; the UI has no chain choices.
-    #[allow(dead_code)]
+    /// The chain id every transaction and EIP-681 payload names. The one literal lives in
+    /// `evm::CHAIN_ID`; this accessor is how the chain layer reads it.
     pub fn chain_id(self) -> u64 {
-        137
+        crate::evm::CHAIN_ID
     }
 
     pub fn name_key(self) -> &'static str {
@@ -159,7 +161,7 @@ mod tests {
     use super::text::fee_wei;
     use super::*;
 
-    /// Keys built by these functions are invisible to `scripts/check-keys.py`, which only reads
+    /// Keys built by these functions are invisible to the translation-key test, which only reads
     /// literals. `i18n::t` returns the key itself when it is unknown, so that is the check.
     #[test]
     fn every_key_the_model_builds_is_translated() {

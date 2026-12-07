@@ -32,13 +32,13 @@ pub fn toast(t: &AppTheme, message: &str) -> El {
         .px(16.0)
         .radius(19.0)
         .center()
-        .fill(t.dark.then_some(t.surface_2).unwrap_or(t.text))
+        .fill(if t.dark { t.surface_2 } else { t.text })
         .border(1.0, t.line_strong)
         .shadow(12.0, 24.0, t.shadow)
         .child(
             text(message.to_string())
                 .font(LABEL)
-                .color(t.dark.then_some(t.text).unwrap_or(Color::WHITE))
+                .color(if t.dark { t.text } else { Color::WHITE })
                 .truncate(),
         )
 }

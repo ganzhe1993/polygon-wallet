@@ -70,7 +70,7 @@ impl D1 {
         body: Option<&Value>,
     ) -> Result<Value, RemoteError> {
         let url = format!("{API}{path}");
-        let auth = format!("Bearer {}", &*self.token);
+        let auth = format!("Bearer {}", self.token.as_str());
         // Each builder has its own body-state type, so the branches are written out instead of
         // sharing one request value.
         let sent = match (method, body) {

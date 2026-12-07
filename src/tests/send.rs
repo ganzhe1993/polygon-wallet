@@ -241,7 +241,7 @@ fn the_review_shows_the_recipient_in_full_and_names_the_sender() {
         .filter_map(|element| element.text.as_deref())
         .collect();
     assert!(
-        texts.iter().any(|text| *text == State::TEST_RECIPIENT),
+        texts.contains(&State::TEST_RECIPIENT),
         "the recipient is shown whole: {texts:?}"
     );
     assert!(
@@ -255,9 +255,7 @@ fn the_review_shows_the_recipient_in_full_and_names_the_sender() {
         "no shortened recipient on the review page"
     );
     assert!(
-        !texts
-            .iter()
-            .any(|text| *text == State::TEST_WALLET_ADDRESS),
+        !texts.contains(&State::TEST_WALLET_ADDRESS),
         "the app's own address is not repeated on the review page"
     );
 }

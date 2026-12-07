@@ -48,7 +48,7 @@ pub fn hex_decode(input: &str) -> Option<Vec<u8>> {
         .strip_prefix("0x")
         .or_else(|| input.strip_prefix("0X"))
         .unwrap_or(input);
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return None;
     }
     let mut out = Vec::with_capacity(text.len() / 2);
@@ -61,7 +61,7 @@ pub fn hex_decode(input: &str) -> Option<Vec<u8>> {
             _ => None,
         }
     };
-    for pair in bytes.chunks_exact(2) {
+    for pair in bytes.as_chunks::<2>().0 {
         out.push(nibble(pair[0])? << 4 | nibble(pair[1])?);
     }
     Some(out)
@@ -107,7 +107,7 @@ pub fn sign_digest(key: &[u8; 32], digest: &[u8; 32]) -> Result<[u8; 65], Crypto
     Ok(out)
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 /// Recovers the signer's address from a digest and a 65-byte `r || s || y_parity` signature.
 /// Used by tests and by anything that has to prove the vault signed with the expected key.
 pub fn recover_address(digest: &[u8; 32], signature: &[u8; 65]) -> Result<String, CryptoError> {
@@ -154,7 +154,7 @@ impl Eip1559Tx {
         raw
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     /// The transaction hash for a signed transaction.
     pub fn signed_hash(&self, signature: &[u8; 65]) -> [u8; 32] {
         keccak256(&self.encode_signed(signature))

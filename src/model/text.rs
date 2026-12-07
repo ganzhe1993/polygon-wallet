@@ -84,7 +84,7 @@ pub fn relative_time(now_ms: i64, then_ms: i64) -> String {
     }
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 /// A transfer's fee estimate: the gas limit an EOA transfer needs times the gas price.
 pub fn fee_wei(gas_limit: u64, gwei: f64) -> u128 {
     let per_gas = (gwei * 1e9) as u128;

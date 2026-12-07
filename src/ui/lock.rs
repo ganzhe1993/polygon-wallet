@@ -15,22 +15,18 @@ pub fn lock(s: &State, t: &AppTheme) -> El {
     let k = crate::theme::kit(t.dark);
     let method = i18n::t(s.gate.method_key());
     let header = ui::header(t, t!("lock.title"), false, None);
-    let mut items: Vec<El> = Vec::new();
-
-    items.push(
-        col()
-            .key("lock/glyph")
-            .w_full()
-            .pt(26.0)
-            .pb(4.0)
-            .center()
-            .child(icons::lock_shield(42.0, t.brand)),
-    );
+    let mut items: Vec<El> = vec![col()
+        .key("lock/glyph")
+        .w_full()
+        .pt(26.0)
+        .pb(4.0)
+        .center()
+        .child(icons::lock_shield(42.0, t.brand))];
 
     match s.lock.stage {
         LockStage::Checking => {
             items.push(
-                text(i18n::tf("lock.checking", &[("method", &method)]))
+                text(i18n::tf("lock.checking", &[("method", method)]))
                     .font(ui::BODY_LH)
                     .color(t.muted)
                     .w_full()
@@ -39,7 +35,7 @@ pub fn lock(s: &State, t: &AppTheme) -> El {
             );
         }
         LockStage::Denied => {
-            items.push(body_text(t, i18n::tf("lock.body", &[("method", &method)])));
+            items.push(body_text(t, i18n::tf("lock.body", &[("method", method)])));
             if let Some(error) = s.lock.error {
                 items.push(ui::notice(t, icons::alert(15.0, t.warn), i18n::t(error)));
             }
@@ -60,7 +56,7 @@ pub fn lock(s: &State, t: &AppTheme) -> El {
             );
             items.push(body_text(
                 t,
-                i18n::tf("lock.setup_body", &[("method", &method)]),
+                i18n::tf("lock.setup_body", &[("method", method)]),
             ));
             let mut actions = Vec::new();
             if s.gate.can_open_setup() {

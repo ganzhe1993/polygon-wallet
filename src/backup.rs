@@ -39,7 +39,9 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use sha3::{Digest, Keccak256};
 use uuid::Uuid;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
+#[cfg(test)]
+use zeroize::Zeroize;
 
 use crate::evm;
 
@@ -53,7 +55,8 @@ pub enum BackupError {
     /// Not a v3 keystore, an unsupported cipher/KDF, or a truncated field.
     Format,
     /// The password was wrong, or the ciphertext/MAC was altered. PBKDF2 + the MAC cannot tell
-    /// the two apart, and neither should the screen.
+    /// the two apart, and neither should the screen. Only the test-only reader produces it.
+    #[cfg(test)]
     PasswordOrCorrupt,
     /// The key inside the file does not control the address the file names.
     Mismatch,
@@ -110,12 +113,13 @@ struct KdfParams {
 ///
 /// A restore screen is not part of this build yet; [`decrypt`] and this type keep the export
 /// honest and are covered by the tests here.
-#[allow(dead_code)]
+#[cfg(test)]
 pub struct Secret {
     pub address: Zeroizing<String>,
     pub private_key: Zeroizing<String>,
 }
 
+#[cfg(test)]
 impl Drop for Secret {
     fn drop(&mut self) {
         self.address.zeroize();
@@ -178,7 +182,7 @@ pub fn encrypt(key: &[u8; 32], address: &str, password: &str) -> Result<Vec<u8>,
 }
 
 /// Opens a standard keystore file. Used by the tests today and by a future restore flow.
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn decrypt(blob: &[u8], password: &str) -> Result<Secret, BackupError> {
     let file: KeystoreFile = serde_json::from_slice(blob).map_err(|_| BackupError::Format)?;
     if file.version != 3
@@ -215,10 +219,10 @@ pub fn decrypt(blob: &[u8], password: &str) -> Result<Secret, BackupError> {
         .map_err(|_| BackupError::Format)?;
 
     let derived_address = evm::address_from_key(&key).map_err(|_| BackupError::Key)?;
-    if let Some(named) = &file.address {
-        if !named.eq_ignore_ascii_case(&address_without_prefix(&derived_address)) {
-            return Err(BackupError::Mismatch);
-        }
+    if let Some(named) = &file.address
+        && !named.eq_ignore_ascii_case(&address_without_prefix(&derived_address))
+    {
+        return Err(BackupError::Mismatch);
     }
     Ok(Secret {
         address: Zeroizing::new(derived_address),
@@ -226,6 +230,7 @@ pub fn decrypt(blob: &[u8], password: &str) -> Result<Secret, BackupError> {
     })
 }
 
+#[cfg(test)]
 fn derive(
     kdf: &str,
     params: &KdfParams,
@@ -286,6 +291,7 @@ fn bare_hex(bytes: &[u8]) -> String {
         .to_string()
 }
 
+#[cfg(test)]
 fn decode_bare(text: &str) -> Result<Vec<u8>, BackupError> {
     evm::hex_decode(text).ok_or(BackupError::Format)
 }

@@ -13,15 +13,13 @@ use crate::ui::{self, icons};
 
 pub fn guide(s: &State, t: &AppTheme) -> El {
     let top = ui::header(t, t!("guide.title"), true, None);
-    let mut items: Vec<El> = Vec::new();
-
-    items.push(
+    let mut items: Vec<El> = vec![
         text(t!("guide.intro"))
             .font(ui::BODY_LH)
             .color(t.muted)
             .w_full()
             .wrap(),
-    );
+    ];
 
     items.push(ui::section(t, t!("guide.use_title")));
     items.push(rows(

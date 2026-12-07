@@ -18,6 +18,7 @@ pub struct HistoryResult {
 
 /// The History screen's own accumulated list. It is separate from the wallet record so loading
 /// older pages never grows the preview the home screen and the saved record keep.
+#[derive(Default)]
 pub struct HistoryState {
     pub transfers: Vec<Transfer>,
     /// Where the next page starts; `None` means the first page has not loaded or history ended.
@@ -26,18 +27,6 @@ pub struct HistoryState {
     pub failed: bool,
     /// No further pages exist for this wallet.
     pub done: bool,
-}
-
-impl Default for HistoryState {
-    fn default() -> Self {
-        Self {
-            transfers: Vec::new(),
-            cursor: None,
-            loading: false,
-            failed: false,
-            done: false,
-        }
-    }
 }
 
 impl State {

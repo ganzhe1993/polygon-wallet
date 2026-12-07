@@ -1,7 +1,7 @@
 use rune::{El, TextStyle, col, el, row, text};
 use crate::app::State;
 use crate::i18n;
-use crate::model::{self, Asset, SignPhase};
+use crate::model::{Asset, SignPhase};
 use crate::t;
 use crate::theme::AppTheme;
 use crate::ui::{self, icons};
@@ -22,18 +22,7 @@ pub(super) fn max_button(t: &AppTheme) -> El {
         .fill(t.brand_soft)
         .hover(t.brand.alpha(0.24))
         .motion(rune::tok::motion::SNAPPY)
-        .on_press(|s: &mut State| {
-            let mut raw = s.balance(s.send.asset);
-            if s.send.asset.is_native() {
-                // Leave enough POL for the network fee.
-                raw = raw.saturating_sub(s.fee());
-            }
-            s.send.amount = rune::TextEdit::new(model::format_amount(
-                raw,
-                s.send.asset.decimals(),
-                s.send.asset.decimals() as usize,
-            ));
-        })
+        .on_press(|s: &mut State| s.set_max_amount())
         .child(text(t!("send.max")).font(ui::MICRO).color(t.brand))
 }
 
@@ -120,10 +109,7 @@ pub(super) fn asset_picker(s: &State, t: &AppTheme) -> El {
                 })
                 .hover(t.surface_2)
                 .motion(rune::tok::motion::SNAPPY)
-                .on_press(move |s: &mut State| {
-                    s.send.asset = asset;
-                    s.send.amount = rune::TextEdit::new("");
-                })
+                .on_press(move |s: &mut State| s.pick_asset(asset))
                 .child(
                     text(asset.symbol())
                         .font(TextStyle::new(13.0, if selected { 600.0 } else { 500.0 }))

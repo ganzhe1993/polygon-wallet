@@ -52,15 +52,8 @@ use lock::LockEvent;
 use persist::Persist;
 use send::ReceiptCheck;
 
-
-/// A native POL transfer costs about this much gas.
-pub const NATIVE_GAS: u64 = 21_000;
 /// One app-wide password protects every wallet; create, send, backup and QR all use it.
 pub use crate::keys::MIN_PASSWORD;
-
-/// An ERC-20 transfer costs more: the token contract call plus the balance update.
-pub const TOKEN_GAS: u64 = 65_000;
-
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Screen {

@@ -126,7 +126,6 @@ fn read_secret(vault: &dyn Vault, account: &str) -> Option<Zeroizing<String>> {
 
 /// Whether this device has both secrets, so the setup gate can stay closed. Only the launch
 /// path asks, which the test build replaces with fixtures, hence the allow.
-#[allow(dead_code)]
 pub fn is_configured(vault: &dyn Vault) -> bool {
     read_secret(vault, keystore::PASSWORD_ACCOUNT).is_some()
         && read_secret(vault, keystore::TOKEN_ACCOUNT).is_some()
@@ -176,7 +175,7 @@ pub fn generate_password() -> Result<Zeroizing<String>, KeyError> {
             if (byte as usize) >= limit {
                 continue;
             }
-            if drawn > 0 && drawn % PASSWORD_GROUP == 0 {
+            if drawn > 0 && drawn.is_multiple_of(PASSWORD_GROUP) {
                 out.push('-');
             }
             out.push(PASSWORD_ALPHABET[byte as usize % PASSWORD_ALPHABET.len()] as char);

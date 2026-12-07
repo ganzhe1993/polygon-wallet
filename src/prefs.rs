@@ -37,7 +37,7 @@ pub struct Prefs {
 }
 
 fn default_bottom_h() -> f32 {
-    crate::theme::metrics::MENU_H
+    crate::model::DEFAULT_MENU_H
 }
 
 impl Default for Prefs {
@@ -59,7 +59,7 @@ pub fn path() -> Option<PathBuf> {
 }
 
 /// The stored preferences, or the defaults when the file is absent, unreadable or corrupt.
-#[allow(dead_code)]
+#[cfg_attr(test, allow(dead_code))] // the test build installs its own layers
 pub fn load() -> Prefs {
     path().map(|path| load_from(&path)).unwrap_or_default()
 }

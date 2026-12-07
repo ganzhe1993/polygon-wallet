@@ -98,9 +98,9 @@ fn group(n: u128, style: NumberStyle) -> String {
         if i > 0 {
             let left = len - i;
             let break_here = if style.indian {
-                left == 3 || (left > 3 && (left - 3) % 2 == 0)
+                left == 3 || (left > 3 && (left - 3).is_multiple_of(2))
             } else {
-                left % 3 == 0
+                left.is_multiple_of(3)
             };
             if break_here {
                 out.push(style.group);
@@ -154,7 +154,7 @@ pub fn parse_amount_in(style: NumberStyle, input: &str, decimals: u8) -> Option<
 
 /// Splits `text` into whole and fractional digits and proves the group marks are where a
 /// grouped number would put them.
-fn split_amount<'a>(style: NumberStyle, text: &'a str) -> Option<(&'a str, &'a str)> {
+fn split_amount(style: NumberStyle, text: &str) -> Option<(&str, &str)> {
     let group = style.group;
     if let Some((whole, frac)) = text.split_once(style.decimal) {
         // A second decimal mark, or a group mark inside the fraction, is an error.

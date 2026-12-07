@@ -7,7 +7,7 @@
 #   ./dev.sh --once                              只构建并打开窗口一次，不监听
 #   ./dev.sh --scene send                        直接停在某个场景（仍保存即重启）
 #   ./dev.sh --scene home --snap /tmp/home.png   无窗口截图（默认单次）
-#   ./dev.sh --check                             三个门禁：check + test + keys（单次）
+#   ./dev.sh --check                             门禁：check + test（含翻译 key）+ clippy（单次）
 #   ./dev.sh --list                              列出所有场景（单次）
 #   ./dev.sh --watch --check                     每次保存后重跑门禁
 #   ./dev.sh --release                           optimised build
@@ -77,12 +77,8 @@ if [ "$mode" = check ]; then
     cargo check --all-targets
     say "cargo test"
     cargo test
-    if command -v python3 >/dev/null 2>&1; then
-        say "scripts/check-keys.py"
-        python3 scripts/check-keys.py
-    else
-        say "python3 not found — skipped scripts/check-keys.py"
-    fi
+    say "cargo clippy --all-targets --no-deps -- -D warnings"
+    cargo clippy --all-targets --no-deps -- -D warnings
     say "all gates green"
     exit 0
 fi

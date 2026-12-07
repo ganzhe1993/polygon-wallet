@@ -1,4 +1,5 @@
-use crate::app::{NATIVE_GAS, SendEvent, SendFailure, SignPhase};
+use crate::app::{SendEvent, SendFailure, SignPhase};
+use crate::chain::NATIVE_GAS;
 use crate::chain;
 use crate::gate;
 use crate::keys::{self, KeyError};

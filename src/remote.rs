@@ -156,21 +156,21 @@ mod tests {
 
     #[test]
     fn errors_map_to_screen_keys() {
-        assert_eq!(&*<&'static str>::from(RemoteError::Auth), "cloud.err_auth");
+        assert_eq!(<&'static str>::from(RemoteError::Auth), "cloud.err_auth");
         assert_eq!(
-            &*<&'static str>::from(RemoteError::NotFound),
+            <&'static str>::from(RemoteError::NotFound),
             "cloud.err_missing"
         );
         assert_eq!(
-            &*<&'static str>::from(RemoteError::Network),
+            <&'static str>::from(RemoteError::Network),
             "cloud.err_network"
         );
         assert_eq!(
-            &*<&'static str>::from(RemoteError::Account),
+            <&'static str>::from(RemoteError::Account),
             "cloud.err_account"
         );
         assert_eq!(
-            &*<&'static str>::from(RemoteError::Conflict),
+            <&'static str>::from(RemoteError::Conflict),
             "cloud.err_conflict"
         );
     }

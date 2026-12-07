@@ -224,7 +224,7 @@ fn the_keystore_is_the_only_key_store() {
     // A wallet record is public data: address, name, balances and activity.
     let wallet = State::with_fixtures().wallets.remove(0);
     assert!(model::is_address(&wallet.address));
-    assert!(wallet.name.len() > 0);
+    assert!(!wallet.name.is_empty());
 }
 
 #[test]

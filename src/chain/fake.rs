@@ -83,9 +83,9 @@ impl Chain for FakeChain {
             return Err(ChainError::new("gas estimate refused"));
         }
         Ok(self.gas_estimate.unwrap_or(if asset.is_native() {
-            crate::app::NATIVE_GAS
+            super::NATIVE_GAS
         } else {
-            crate::app::TOKEN_GAS
+            super::TOKEN_GAS
         }))
     }
 

@@ -24,15 +24,13 @@ pub fn password(s: &State, t: &AppTheme) -> El {
         !s.password_form.working,
         None,
     );
-    let mut items: Vec<El> = Vec::new();
-
-    items.push(
+    let mut items: Vec<El> = vec![
         text(t!("password.change_body"))
             .font(ui::BODY_LH)
             .color(t.muted)
             .w_full()
             .wrap(),
-    );
+    ];
 
     items.push(
         ui::card(t)

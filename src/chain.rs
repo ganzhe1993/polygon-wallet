@@ -23,6 +23,11 @@ pub use tx::build_transfer;
 #[cfg(test)]
 pub use fake::FakeChain;
 
+/// A native POL transfer costs about this much gas.
+pub const NATIVE_GAS: u64 = 21_000;
+/// An ERC-20 transfer costs more: the token contract call plus the balance update.
+pub const TOKEN_GAS: u64 = 65_000;
+
 /// The fee market the next transfer is priced against.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fees {
