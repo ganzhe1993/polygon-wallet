@@ -606,7 +606,8 @@ fn the_wallet_entries_return_to_the_wallet_list() {
 /// fixed frame count is not enough; the warm-up lets the first on-screen reports turn into
 /// requests before the wait looks for an empty queue.
 fn wait_cards(rt: &mut Runtime<State>) {
-    for _ in 0..10 {
+    // Past the rest window first: a report only becomes a request once the scroll has stopped.
+    for _ in 0..20 {
         rt.frame(1.0 / 60.0);
     }
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -619,7 +620,8 @@ fn wait_cards(rt: &mut Runtime<State>) {
 /// A list of twelve wallets, all with the fixture's zero balances, and a chain double that
 /// answers the same two token balances for every address it is asked about. The double is
 /// returned too, so a test can read the batches the list actually sent.
-fn scene_list_twelve(
+fn scene_list_of(
+    wallets: usize,
     token_balances: Option<[u128; 2]>,
 ) -> (State, std::sync::Arc<crate::chain::FakeChain>) {
     let mut state = State::with_fixtures();
@@ -629,7 +631,7 @@ fn scene_list_twelve(
     });
     state.chain = fake.clone() as std::sync::Arc<dyn crate::chain::Chain>;
     let template = state.wallets[0].clone();
-    for index in 1..12 {
+    for index in 1..wallets {
         let mut wallet = template.clone();
         wallet.address = format!("0x{:040x}", index + 1);
         wallet.name = format!("Wallet {index}");
@@ -637,6 +639,7 @@ fn scene_list_twelve(
         // Already in saved order, which is the order the list draws.
         state.wallets.push(wallet);
     }
+    debug_assert_eq!(state.wallets.len(), wallets.max(1));
     (state, fake)
 }
 
@@ -651,7 +654,7 @@ fn card_batches(fake: &std::sync::Arc<crate::chain::FakeChain>) -> Vec<Vec<Strin
 #[test]
 fn the_list_reads_balances_for_the_cards_on_screen_only() {
     let _locale = i18n::test_guard();
-    let (state, fake) = scene_list_twelve(Some([1_000_000, 2_000_000]));
+    let (state, fake) = scene_list_of(12, Some([1_000_000, 2_000_000]));
     let mut rt = rt(state);
     wait_cards(&mut rt);
 
@@ -712,9 +715,34 @@ fn the_list_reads_balances_for_the_cards_on_screen_only() {
 }
 
 #[test]
+fn a_fast_scroll_reads_where_it_stops_not_every_row_it_passes() {
+    let _locale = i18n::test_guard();
+    let (state, fake) = scene_list_of(40, Some([1_000_000, 2_000_000]));
+    let mut rt = rt(state);
+    wait_cards(&mut rt);
+    let entered = card_batches(&fake).len();
+
+    // A long fling: one wheel tick per frame, so the scroll never rests for the quarter second
+    // a report needs to become a request. Only the screen it stops on is worth reading.
+    for _ in 0..40 {
+        rt.wheel(model::PHONE_W / 2.0, 420.0, -300.0);
+        rt.frame(1.0 / 60.0);
+    }
+    rt.settle_all();
+    wait_cards(&mut rt);
+
+    // Without the rest window this same fling sends eight batches; one per screenful it passes.
+    let crossed = card_batches(&fake).len() - entered;
+    assert!(
+        crossed <= 4,
+        "a fling reads where it rests, not every row it crosses: {crossed} batches"
+    );
+}
+
+#[test]
 fn coming_back_to_the_list_reads_the_cards_again() {
     let _locale = i18n::test_guard();
-    let (state, fake) = scene_list_twelve(Some([1_000_000, 2_000_000]));
+    let (state, fake) = scene_list_of(12, Some([1_000_000, 2_000_000]));
     let mut rt = rt(state);
     wait_cards(&mut rt);
     let first = card_batches(&fake).len();
@@ -735,7 +763,7 @@ fn coming_back_to_the_list_reads_the_cards_again() {
 #[test]
 fn a_failed_card_read_keeps_the_balance_already_on_screen() {
     let _locale = i18n::test_guard();
-    let (mut state, _fake) = scene_list_twelve(None);
+    let (mut state, _fake) = scene_list_of(12, None);
     state.wallets[0].balances = [0, 7_000_000, 9_000_000];
     let mut rt = rt(state);
     wait_cards(&mut rt);

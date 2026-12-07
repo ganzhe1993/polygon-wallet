@@ -366,9 +366,12 @@ right.
 - **The wallet list reads balances for the cards on screen, four per request.** Each card
   reports through `El::on_visible`; `State::refresh_visible_cards` turns those reports into one
   JSON-RPC batch of up to four addresses (two `eth_call`s each) on a worker thread, three in
-  flight at most. A card below the fold is not read until it is scrolled to, and a list refresh
-  never writes the profile back to D1: that path costs an Argon2id and two D1 round trips per
-  wallet, for numbers the next launch re-reads anyway. (`src/app/sync.rs`, `src/chain/live.rs`,
+  flight at most. A card below the fold is not read until it is scrolled to, and a report only
+  becomes a request once the scroll has rested for 0.2 s, so a fling reads the screen it stops on
+  instead of every card it crosses. The card draws USDT and USDC only, so that is all the list
+  reads: POL comes from the wallet's own `snapshot` when it is opened. A list refresh never
+  writes the profile back to D1: that path costs an Argon2id and two D1 round trips per wallet,
+  for numbers the next launch re-reads anyway. (`src/app/sync.rs`, `src/chain/live.rs`,
   `src/ui/list/card.rs`)
 - **The QR is the raw key; the backup is a standard keystore.** Once the vault has opened the row,
   the QR contains `0x` + 64 hex and any EVM wallet can import it, so the screen must warn that

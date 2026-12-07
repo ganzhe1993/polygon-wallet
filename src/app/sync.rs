@@ -15,6 +15,10 @@ const CARD_CHUNK: usize = 4;
 const CARD_TASKS: usize = 3;
 /// How long a card's balance counts as fresh. Scrolling back within it does not ask again.
 const CARD_TTL: f64 = 20.0;
+/// How long the scroll has to rest before a report becomes a request. A fling crosses dozens
+/// of cards in a second; reading each one as it passes spends a request per card for numbers
+/// nobody ever sees.
+const CARD_REST: f64 = 0.2;
 
 /// One balance batch in flight: the addresses it covers, in order, and the worker's answer,
 /// one entry per address.
@@ -72,6 +76,7 @@ impl State {
         // was filtered away leaves its address behind, so coming back must ask again rather
         // than trust the entry it left.
         self.card_dirty = true;
+        self.card_rest = tx.clock() + CARD_REST;
         // Which cards are on screen is not drawn: nothing needs a new frame, only the poll
         // that turns the report into requests.
         tx.live_only();
@@ -84,6 +89,7 @@ impl State {
         self.card_visible.clear();
         self.card_fresh.clear();
         self.card_dirty = false;
+        self.card_rest = 0.0;
     }
 
     /// Starts the balance read for every card on screen, in batches of [`CARD_CHUNK`]. Called
@@ -105,17 +111,27 @@ impl State {
         if !self.card_dirty {
             return;
         }
+        // Wait for the scroll to rest: a fling reports card after card, and only the screen
+        // the user stopped on is worth a request.
+        if clock < self.card_rest {
+            // Keep the report pending: the wake below re-runs `tick` once the scroll has rested.
+            tx.wake_at(self.card_rest);
+            return;
+        }
         self.card_dirty = false;
         // A card a search or an edit unmounted also never reports `false`, so cut the report
-        // down to what the view draws this frame before asking for anything.
+        // down to what the view draws this frame before asking for anything. With no query the
+        // view draws every wallet, so there is nothing to cut and nothing to walk per frame.
         let query = self.search.text.trim().to_string();
-        let rendered: BTreeSet<&str> = self
-            .wallets
-            .iter()
-            .filter(|wallet| wallet.matches(&query))
-            .map(|wallet| wallet.address.as_str())
-            .collect();
-        self.card_visible.retain(|address| rendered.contains(address.as_str()));
+        if !query.is_empty() {
+            let rendered: BTreeSet<&str> = self
+                .wallets
+                .iter()
+                .filter(|wallet| wallet.matches(&query))
+                .map(|wallet| wallet.address.as_str())
+                .collect();
+            self.card_visible.retain(|address| rendered.contains(address.as_str()));
+        }
         if self.card_visible.is_empty() {
             return;
         }

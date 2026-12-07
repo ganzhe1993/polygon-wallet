@@ -210,6 +210,9 @@ pub struct State {
     /// A card has reported a new on-screen address since the last pass, so `tick` has something
     /// to look at. Without it every frame of a scroll would rebuild the rendered-address set.
     card_dirty: bool,
+    /// The clock time the last on-screen report asked for a read. A fling keeps pushing it, so
+    /// only the screen the scroll comes to rest on is read.
+    card_rest: f64,
     /// A create worker (key generation + sealing) in flight.
     create_task: Option<Receiver<CreateEvent>>,
     /// A key reveal or file write in flight.
@@ -394,6 +397,7 @@ impl State {
             card_tasks: Vec::new(),
             card_queue: VecDeque::new(),
             card_dirty: false,
+            card_rest: 0.0,
             create_task: None,
             backup_task: None,
             password_task: None,
