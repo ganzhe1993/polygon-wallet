@@ -6,11 +6,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::evm;
-use crate::model::{Asset, Transfer};
+use crate::model::Asset;
 
-use super::activity::{
-    next_query, page_path, parse_activity, parse_quantity, parse_token_activity, sort_activity,
-};
+use super::activity::parse_quantity;
 use super::{ActivityCursor, ActivityPage, Chain, ChainError, Fees, Receipt, Snapshot};
 
 /// Public Polygon PoS RPC endpoints, tried in order. The first that answers wins.
@@ -30,12 +28,6 @@ const RPC_URLS: &[&str] = &[
 
 /// Blockscout's public Explorer API, used for activity because a plain node has no address index.
 const BLOCKSCOUT: &str = "https://polygon.blockscout.com/api/v2";
-
-/// keccak256("Transfer(address,address,uint256)"), the ERC-20 transfer topic.
-const TRANSFER_TOPIC: &str = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
-
-/// How far back the log fallback looks when no explorer is reachable (~2.2 hours on Polygon).
-const LOG_WINDOW: u128 = 4_000;
 
 /// The real Polygon client.
 pub struct LiveChain {
@@ -77,7 +69,7 @@ impl LiveChain {
             .map_err(|error| ChainError::new(format!("{}: {error}", url)))
     }
 
-    fn get(&self, url: &str) -> Result<Value, ChainError> {
+    pub(crate) fn get(&self, url: &str) -> Result<Value, ChainError> {
         let mut response = self
             .agent
             .get(url)
@@ -91,7 +83,7 @@ impl LiveChain {
     }
 
     /// One JSON-RPC call, across the endpoint list.
-    fn rpc_call(&self, method: &str, params: Value) -> Result<Value, ChainError> {
+    pub(crate) fn rpc_call(&self, method: &str, params: Value) -> Result<Value, ChainError> {
         let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
         let mut last = ChainError::new("no Polygon RPC endpoint configured");
         for url in &self.rpc {
@@ -159,128 +151,14 @@ impl LiveChain {
         Err(last)
     }
 
-    fn activity_path(&self, path: &str) -> Result<Value, ChainError> {
+    /// One Blockscout page, with the explorer base the client was built with.
+    pub(crate) fn activity_path(&self, path: &str) -> Result<Value, ChainError> {
         let value = self.get(&format!("{}{path}", self.explorer))?;
         if value.is_object() {
             Ok(value)
         } else {
             Err(ChainError::new("activity response was not an object"))
         }
-    }
-
-    /// The fallback when no explorer is reachable: recent ERC-20 Transfer logs over JSON-RPC.
-    /// It cannot see native POL transfers, so the app keeps those locally as well.
-    fn recent_token_activity(&self, address: &str) -> Result<Vec<Transfer>, ChainError> {
-        let latest = self.rpc_call("eth_blockNumber", json!([]))?;
-        let latest = parse_quantity(&latest)
-            .ok_or_else(|| ChainError::new("block number was not a quantity"))?;
-        let from = latest.saturating_sub(LOG_WINDOW);
-        let hex = address.to_ascii_lowercase();
-        let padded = format!("0x000000000000000000000000{}", &hex[2..]);
-        let mut transfers = Vec::new();
-        let mut blocks = std::collections::HashMap::new();
-        for contract in [evm::USDT, evm::USDC] {
-            let asset = if contract == evm::USDT {
-                Asset::Usdt
-            } else {
-                Asset::Usdc
-            };
-            for incoming in [true, false] {
-                let topics = if incoming {
-                    json!([TRANSFER_TOPIC, Value::Null, padded.clone()])
-                } else {
-                    json!([TRANSFER_TOPIC, padded.clone(), Value::Null])
-                };
-                let filter = json!([{
-                    "fromBlock": format!("0x{:x}", from),
-                    "toBlock": "latest",
-                    "address": contract,
-                    "topics": topics,
-                }]);
-                let Ok(value) = self.rpc_call("eth_getLogs", filter) else {
-                    continue;
-                };
-                let Some(logs) = value.as_array() else {
-                    continue;
-                };
-                for log in logs {
-                    let Some(topics) = log.get("topics").and_then(Value::as_array) else {
-                        continue;
-                    };
-                    let topic_address = |index: usize| -> Option<String> {
-                        let topic = topics.get(index)?.as_str()?;
-                        if topic.len() < 42 {
-                            return None;
-                        }
-                        Some(format!("0x{}", &topic[topic.len() - 40..]))
-                    };
-                    let (Some(source), Some(destination)) = (topic_address(1), topic_address(2))
-                    else {
-                        continue;
-                    };
-                    let Some(amount) = log
-                        .get("data")
-                        .and_then(Value::as_str)
-                        .and_then(|data| parse_quantity(&Value::String(data.to_string())))
-                    else {
-                        continue;
-                    };
-                    if amount == 0 {
-                        continue;
-                    }
-                    let Some(hash) = log.get("transactionHash").and_then(Value::as_str) else {
-                        continue;
-                    };
-                    let block = log
-                        .get("blockNumber")
-                        .and_then(Value::as_str)
-                        .and_then(|value| {
-                            u64::from_str_radix(value.trim_start_matches("0x"), 16).ok()
-                        })
-                        .unwrap_or(0);
-                    let at = if blocks.len() < 16 || blocks.contains_key(&block) {
-                        *blocks
-                            .entry(block)
-                            .or_insert_with(|| self.block_time(block))
-                    } else {
-                        // A busy address can have dozens of distinct blocks; stop spending RPC
-                        // calls on timestamps and let the relative label be approximate.
-                        let now = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map(|d| d.as_millis() as i64)
-                            .unwrap_or(0);
-                        now
-                    };
-                    transfers.push(Transfer {
-                        hash: hash.to_string(),
-                        counterparty: if incoming { source } else { destination },
-                        asset,
-                        amount,
-                        at,
-                        incoming,
-                        confirmed: Some(true),
-                    });
-                }
-            }
-        }
-        Ok(transfers)
-    }
-
-    fn block_time(&self, block: u64) -> i64 {
-        self.rpc_call(
-            "eth_getBlockByNumber",
-            json!([format!("0x{block:x}"), false]),
-        )
-        .ok()
-        .and_then(|value| value.get("timestamp").and_then(parse_quantity))
-        .map(|seconds| (seconds as i64) * 1_000)
-        .unwrap_or_else(|| {
-            use std::time::{SystemTime, UNIX_EPOCH};
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_millis() as i64)
-                .unwrap_or(0)
-        })
     }
 }
 
@@ -349,79 +227,12 @@ impl Chain for LiveChain {
             },
         })
     }
-
     fn activity(
         &self,
         address: &str,
         cursor: Option<&ActivityCursor>,
     ) -> Result<ActivityPage, ChainError> {
-        let first = cursor.is_none();
-        // The first page asks both endpoints; later pages follow each endpoint's own cursor.
-        let transactions = match cursor {
-            None => Some("filter=to%20%7C%20from".to_string()),
-            Some(cursor) => cursor.transactions.clone(),
-        };
-        let tokens = match cursor {
-            None => Some(String::new()),
-            Some(cursor) => cursor.token_transfers.clone(),
-        };
-
-        let mut transfers = Vec::new();
-        let mut next = ActivityCursor::default();
-        let mut requested = 0usize;
-        let mut answered = 0usize;
-        let mut last_error = None;
-
-        if let Some(query) = transactions {
-            requested += 1;
-            let path = page_path(address, "transactions", &query);
-            match self.activity_path(&path) {
-                Ok(value) => {
-                    answered += 1;
-                    transfers.extend(parse_activity(&value, address));
-                    next.transactions = next_query(&value);
-                }
-                Err(error) => {
-                    next.transactions = cursor.and_then(|cursor| cursor.transactions.clone());
-                    last_error = Some(error);
-                }
-            }
-        }
-        if let Some(query) = tokens {
-            requested += 1;
-            let path = page_path(address, "token-transfers", &query);
-            match self.activity_path(&path) {
-                Ok(value) => {
-                    answered += 1;
-                    transfers.extend(parse_token_activity(&value, address));
-                    next.token_transfers = next_query(&value);
-                }
-                Err(error) => {
-                    next.token_transfers = cursor.and_then(|cursor| cursor.token_transfers.clone());
-                    last_error = Some(error);
-                }
-            }
-        }
-
-        if first && answered == 0 {
-            // No explorer page answered: the RPC log fallback is still better than nothing. It
-            // has no cursor, so this is a single page that ends here.
-            let transfers = self.recent_token_activity(address)?;
-            return Ok(ActivityPage {
-                transfers: sort_activity(transfers),
-                next: None,
-            });
-        }
-        if !first && requested > 0 && answered == 0 {
-            // Keep the caller's cursor (it only advances on a page it actually received) so a
-            // retry asks for the same page.
-            return Err(last_error.unwrap_or_else(|| ChainError::new("activity request failed")));
-        }
-
-        Ok(ActivityPage {
-            transfers: sort_activity(transfers),
-            next: (!next.is_exhausted()).then_some(next),
-        })
+        self.activity_page(address, cursor)
     }
 
     fn estimate_gas(
