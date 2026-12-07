@@ -27,7 +27,6 @@
   "backup.path": "檔案",
   "backup.presence_reason": "確認備份私鑰",
   "backup.qr_body": "用另一台裝置掃描即可取走私鑰。這個 QR 碼就是私鑰。",
-  "backup.qr_hint": "這個 QR 碼包含下方錢包的私鑰。",
   "backup.qr_label": "私鑰 QR 碼",
   "backup.qr_notice": "掃到這個碼的人就能控制這個錢包。請勿公開螢幕。",
   "backup.qr_title": "顯示為 QR 碼",

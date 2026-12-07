@@ -27,7 +27,6 @@
   "backup.path": "File",
   "backup.presence_reason": "Confirm the key backup",
   "backup.qr_body": "Scan it on another device to take the key. The code is the key.",
-  "backup.qr_hint": "This code contains the private key of the wallet below.",
   "backup.qr_label": "Private key QR code",
   "backup.qr_notice": "Anyone who scans this code controls this wallet. Keep the screen private.",
   "backup.qr_title": "Show as QR code",

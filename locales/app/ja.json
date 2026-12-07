@@ -27,7 +27,6 @@
   "backup.path": "ファイル",
   "backup.presence_reason": "鍵のバックアップを確認してください",
   "backup.qr_body": "別の端末でスキャンすると鍵を取り出せます。このコードが鍵そのものです。",
-  "backup.qr_hint": "このコードには下のウォレットの秘密鍵が含まれています。",
   "backup.qr_label": "秘密鍵の QR コード",
   "backup.qr_notice": "このコードをスキャンした人はこのウォレットを操作できます。画面を他人に見せないでください。",
   "backup.qr_title": "QR コードで表示",

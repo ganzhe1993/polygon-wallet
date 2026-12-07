@@ -27,7 +27,6 @@
   "backup.path": "Arquivo",
   "backup.presence_reason": "Confirme o backup da chave",
   "backup.qr_body": "Escaneie em outro dispositivo para levar a chave. O código é a chave.",
-  "backup.qr_hint": "Este código contém a chave privada da carteira abaixo.",
   "backup.qr_label": "Código QR da chave privada",
   "backup.qr_notice": "Quem escanear este código controla esta carteira. Mantenha a tela em sigilo.",
   "backup.qr_title": "Mostrar como código QR",

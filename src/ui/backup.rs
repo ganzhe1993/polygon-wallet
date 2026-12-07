@@ -210,16 +210,16 @@ fn qr_stage(s: &State, t: &AppTheme, items: &mut Vec<El>) {
                 .gap(10.0)
                 .items_center()
                 .child(
-                    ui::qr("backup/qr", secret, 238.0)
-                        .label(t!("backup.qr_label")),
+                    text(t!("backup.qr_label"))
+                        .key("backup/qr-title")
+                        .font(ui::HEADING)
+                        .color(t.text)
+                        .w_full()
+                        .align(Align::Center),
                 )
                 .child(
-                    text(t!("backup.qr_hint"))
-                        .font(ui::CAPTION_LH)
-                        .color(t.muted)
-                        .w_full()
-                        .wrap()
-                        .align(Align::Center),
+                    ui::qr("backup/qr", secret, 238.0)
+                        .label(t!("backup.qr_label")),
                 ),
         );
         if let Some(wallet) = s.wallet() {
@@ -236,24 +236,39 @@ fn qr_stage(s: &State, t: &AppTheme, items: &mut Vec<El>) {
                     .fill(t.surface)
                     .border(1.0, t.line)
                     .child(
-                        text(wallet.name.clone())
-                            .key("backup/owner-name")
-                            .font(ui::LABEL)
-                            .color(t.text)
-                            .w_full()
-                            .truncate(),
-                    )
-                    .child(
                         col()
                             .key("backup/address-block")
                             .w_full()
                             .gap(6.0)
+                            // The name sits on the label's line, right-aligned and in the same
+                            // quiet style: it names the wallet the address below belongs to
+                            // without reading as a second value.
                             .child(
-                                text(t!("backup.address_label"))
-                                    .key("backup/address-label")
-                                    .font(ui::MICRO)
-                                    .color(t.faint)
-                                    .text_case(rune::TextCase::Uppercase),
+                                row()
+                                    .key("backup/address-head")
+                                    .w_full()
+                                    .gap(8.0)
+                                    .center_y()
+                                    .child(
+                                        text(t!("backup.address_label"))
+                                            .key("backup/address-label")
+                                            .font(ui::MICRO)
+                                            .color(t.faint)
+                                            .text_case(rune::TextCase::Uppercase)
+                                            .grow(1.0)
+                                            .min_w(0.0)
+                                            .truncate(),
+                                    )
+                                    .child(
+                                        // The name is the user's own text, so it keeps its
+                                        // case; only the label is upper-cased.
+                                        text(wallet.name.clone())
+                                            .key("backup/owner-name")
+                                            .font(ui::MICRO)
+                                            .color(t.faint)
+                                            .max_w(180.0)
+                                            .truncate(),
+                                    ),
                             )
                             .child(ui::address_chip(t, &wallet.address, false, "backup/address")),
                     ),

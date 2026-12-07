@@ -27,7 +27,6 @@
   "backup.path": "文件",
   "backup.presence_reason": "确认备份私钥",
   "backup.qr_body": "用另一台设备扫描即可取走私钥。这个二维码就是私钥。",
-  "backup.qr_hint": "这个二维码包含下方钱包的私钥。",
   "backup.qr_label": "私钥二维码",
   "backup.qr_notice": "扫到这个码的人就能控制这个钱包。请勿公开屏幕。",
   "backup.qr_title": "显示为二维码",
