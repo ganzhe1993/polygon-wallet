@@ -42,7 +42,7 @@ pub(super) fn scan_icon(t: &AppTheme) -> El {
         .press(t.brand.alpha(0.24))
         .motion(rune::tok::motion::SNAPPY)
         .on_press(|s: &mut State| s.open_scan())
-        .child(icons::qr(18.0, t.brand))
+        .child(icons::scan(18.0, t.brand))
 }
 
 pub(super) fn info_row(t: &AppTheme, label: &'static str, value: String) -> El {

@@ -117,6 +117,17 @@ pub fn refresh(size: f32, color: Color) -> El {
     glyph(&REFRESH, size, color)
 }
 
+/// Scan: four viewfinder corners around the rule the camera reads along. A QR mark says "this is
+/// a code"; the brackets say "point the camera here", which is what the field's button does.
+const SCAN: Icon = mark!(
+    "scan",
+    r#"<path d="M4 9V6.4A2.4 2.4 0 0 1 6.4 4H9"/><path d="M15 4h2.6A2.4 2.4 0 0 1 20 6.4V9"/><path d="M20 15v2.6a2.4 2.4 0 0 1-2.4 2.4H15"/><path d="M9 20H6.4A2.4 2.4 0 0 1 4 17.6V15"/><path d="M4.6 12h14.8"/>"#
+);
+
+pub fn scan(size: f32, color: Color) -> El {
+    glyph(&SCAN, size, color)
+}
+
 // ------------------------------------------------------------------ status
 
 /// Confirm: a tick a touch heavier than the line icons, so it stays legible inside a small box.
