@@ -1,0 +1,137 @@
+use super::*;
+use super::testkit::*;
+
+#[test]
+fn the_backup_warning_gates_both_methods() {
+    let _locale = i18n::test_guard();
+    let mut rt = rt(State::with_fixtures());
+    scene_home(&mut rt.state);
+    settle(&mut rt);
+    // The backup row is the last card before the danger zone; bring it into the viewport
+    // before pressing it, exactly as a person would.
+    for _ in 0..12 {
+        rt.wheel(model::PHONE_W / 2.0, 600.0, -200.0);
+        rt.frame(1.0 / 60.0);
+    }
+    rt.settle_all();
+    tap(&mut rt, "home/backup");
+    assert_eq!(rt.state.screen, Screen::Backup);
+    assert_eq!(rt.state.backup.stage, BackupStage::Warning);
+    assert!(
+        rt.presented("backup/method-qr").is_none(),
+        "no method is reachable before the warning is acknowledged"
+    );
+    assert!(rt.presented("backup/acknowledge").is_some());
+
+    tap(&mut rt, "backup/acknowledge");
+    assert_eq!(rt.state.backup.stage, BackupStage::Options);
+    assert!(rt.presented("backup/method-qr").is_some());
+    assert!(rt.presented("backup/method-file").is_some());
+}
+
+#[test]
+fn the_backup_qr_shows_the_vault_key_and_forgets_it_on_exit() {
+    let _locale = i18n::test_guard();
+    let key = [0x11u8; 32];
+    let hex = crate::evm::hex_encode(&key);
+    let mut state = backup_state(key);
+    state.backup_proceed();
+    let mut rt = rt(state);
+    tap(&mut rt, "backup/method-qr");
+    assert!(
+        rt.presented("backup/qr").is_none(),
+        "the QR appears only after the vault answers"
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while rt.state.backup.secret.is_none() && std::time::Instant::now() < deadline {
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(
+        rt.state.backup.secret.as_deref().map(String::as_str),
+        Some(hex.as_str()),
+        "the QR is built from the key the vault returned"
+    );
+    rt.settle_all();
+    assert!(rt.presented("backup/qr").is_some(), "the QR is on screen");
+    assert!(
+        crate::ui::qr_cells(&hex).dark.len() > 100,
+        "the key fills a scannable matrix"
+    );
+
+    tap(&mut rt, "backup/qr-done");
+    assert!(
+        rt.state.backup.secret.is_none(),
+        "leaving the QR drops the key from State"
+    );
+    assert_eq!(rt.state.backup.stage, BackupStage::Options);
+}
+
+#[test]
+fn the_test_build_has_no_backup_destination() {
+    let _locale = i18n::test_guard();
+    let mut state = backup_state([0x22u8; 32]);
+    state.backup_proceed();
+    state.backup_open_file();
+    // The test build has no destination on purpose: this proves a unit test can never
+    // overwrite the developer's file.
+    state.backup_save();
+    assert_eq!(state.backup.error, Some("backup.no_folder"));
+    assert!(state.backup.saved_path.is_none());
+}
+
+#[test]
+fn the_save_dialog_chooses_where_the_encrypted_file_goes() {
+    let _locale = i18n::test_guard();
+    let key = [0x44u8; 32];
+    let address = crate::evm::address_from_key(&key).expect("a valid key");
+    let mut state = backup_state(key);
+    state.backup_proceed();
+    state.backup_open_file();
+    let mut rt = rt(state);
+    tap(&mut rt, "backup/save");
+
+    let (kind, options) = rt.file_dialog().expect("Save asks for a destination");
+    assert_eq!(kind, rune::FileDialogKind::Save);
+    let suggested = format!("polygon-wallet-{address}.json");
+    assert_eq!(options.file_name.as_deref(), Some(suggested.as_str()));
+    assert!(rt.state.backup.picking, "the form waits for the dialog");
+
+    let dir = std::env::temp_dir().join(format!("polygon-wallet-save-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("chosen-name.json");
+    rt.resolve_file_dialog(Some(path.clone()))
+        .expect("the dialog answer");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while rt.state.backup.saved_path.is_none() && std::time::Instant::now() < deadline {
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(
+        rt.state.backup.saved_path.as_deref(),
+        Some(path.to_string_lossy().as_ref()),
+        "the success card names the chosen path"
+    );
+    let blob = std::fs::read(&path).expect("the file is at the chosen path");
+    let secret = crate::backup::decrypt(&blob, TEST_APP_PASSWORD)
+        .expect("the app password opens the standard keystore");
+    assert!(secret.address.eq_ignore_ascii_case(&address));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cancelling_the_save_dialog_writes_nothing_and_keeps_the_form() {
+    let _locale = i18n::test_guard();
+    let mut state = backup_state([0x55u8; 32]);
+    state.backup_proceed();
+    state.backup_open_file();
+    let mut rt = rt(state);
+    tap(&mut rt, "backup/save");
+    assert!(rt.file_dialog().is_some(), "a dialog is waiting");
+
+    rt.resolve_file_dialog(None).expect("cancel the dialog");
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    assert!(!rt.state.backup.picking);
+    assert!(rt.state.backup.saved_path.is_none());
+    assert_eq!(rt.state.backup.error, None);
+    assert!(rt.presented("backup/save").is_some());
+}

@@ -1,0 +1,101 @@
+use super::*;
+use super::testkit::*;
+
+#[test]
+fn removing_a_wallet_leaves_the_others() {
+    let _locale = i18n::test_guard();
+    let mut rt = rt(State::with_fixtures());
+    bind_password(&mut rt.state);
+    scene_home(&mut rt.state);
+    settle(&mut rt);
+    rt.state.open_remove();
+    rt.state.wallet_detail.remove_password = TextEdit::new(TEST_APP_PASSWORD);
+    let before = rt.state.wallets.len();
+    rt.state.remove_wallet(0.0);
+    settle(&mut rt);
+    assert_eq!(rt.state.wallets.len(), before - 1);
+    assert_eq!(rt.state.screen, Screen::List);
+    assert!(rt.state.selected.is_none());
+    assert!(rt.presented("toast").is_some());
+}
+
+/// Deleting a cloud row asks for the password that opens the wallet keys. An empty field
+/// presses nothing, a wrong password keeps the sheet open with an error, and only the right
+/// one removes the wallet.
+#[test]
+fn removing_a_wallet_needs_the_wallet_password() {
+    let _locale = i18n::test_guard();
+    let mut rt = rt(State::with_fixtures());
+    bind_password(&mut rt.state);
+    scene_home(&mut rt.state);
+    settle(&mut rt);
+    rt.state.open_remove();
+    settle(&mut rt);
+    assert!(
+        rt.presented("home/remove-password").is_some(),
+        "the confirmation holds the password field"
+    );
+    let before = rt.state.wallets.len();
+
+    tap(&mut rt, "home/remove-confirm");
+    assert_eq!(rt.state.wallets.len(), before, "an empty field deletes nothing");
+    assert!(rt.state.wallet_detail.removing, "the sheet stays open");
+
+    type_into(&mut rt, "home/remove-password", "not the password");
+    tap(&mut rt, "home/remove-confirm");
+    assert_eq!(rt.state.wallets.len(), before, "a wrong password deletes nothing");
+    assert_eq!(
+        rt.state.wallet_detail.remove_error,
+        Some("lock.wrong_password")
+    );
+    assert!(rt.state.wallet_detail.removing, "the sheet stays open");
+    assert!(
+        rt.state.wallet_detail.remove_password.text.is_empty(),
+        "the rejected password is cleared"
+    );
+
+    type_into(&mut rt, "home/remove-password", TEST_APP_PASSWORD);
+    tap(&mut rt, "home/remove-confirm");
+    assert_eq!(rt.state.wallets.len(), before - 1);
+    assert_eq!(rt.state.screen, Screen::List);
+    assert!(
+        rt.state.wallet_detail.remove_password.text.is_empty(),
+        "the password does not outlive the sheet"
+    );
+}
+
+#[test]
+fn the_remove_confirmation_is_a_sheet_and_nothing_is_deleted_before_it() {
+    let _locale = i18n::test_guard();
+    let mut rt = rt(State::with_fixtures());
+    scene_home(&mut rt.state);
+    settle(&mut rt);
+    // The danger zone sits below the fold, so the button is reached through state here.
+    assert!(
+        rt.find("home/remove").is_some(),
+        "the remove button is mounted"
+    );
+    rt.state.open_remove();
+    settle(&mut rt);
+    assert!(rt.presented("sheet").is_some(), "the sheet is on screen");
+    let ([x, y, w, h], _) = rt.presented("sheet/panel").expect("the dialog panel");
+    assert!((w - model::PHONE_W * 0.9).abs() < 0.5, "panel width {w}");
+    assert!(
+        (x - (model::PHONE_W - w) / 2.0).abs() < 0.5,
+        "panel is horizontally centred, x {x}"
+    );
+    assert!(
+        (y + h / 2.0 - model::PHONE_H / 2.0).abs() < 0.5,
+        "panel is vertically centred, y {y}, h {h}"
+    );
+    let before = rt.state.wallets.len();
+
+    tap(&mut rt, "home/remove-cancel");
+    assert!(!rt.state.wallet_detail.removing);
+    assert_eq!(rt.state.wallets.len(), before, "cancelling deletes nothing");
+    // Exiting elements keep a keyed rect for the length of their transition; the opacity is
+    // what says whether it is still on screen.
+    advance(&mut rt, 0.4);
+    let opacity = rt.presented("sheet").map_or(0.0, |(_, opacity)| opacity);
+    assert!(opacity < 0.05, "the sheet is fading out, opacity {opacity}");
+}
