@@ -190,10 +190,10 @@ Show the evidence (file, test, failing case) and the proposed fix, and wait for 
 Develop an approved fix on a branch in `../rune`, or in a second clone so the shared tree stays on
 `dev` and the refresh job keeps running — never in this repo.
 
-When the local fix works, report it and discuss the upstream contribution with the user. If the
-user agrees, open a pull request against the upstream Rune repository with the reproduction, a
-regression test and the rationale, and give the user the link. Do not leave this app on a fork:
-once the fix lands upstream the refresh brings it in and the branch can be deleted.
+When the local fix works, report it and discuss the upstream contribution with the user. Rune
+does not take pull requests (its README says so): if the user agrees, open an issue with the
+reproduction, the proposed API and the trade-offs, and give the user the link. Do not leave this
+app on a fork: once the fix lands upstream the refresh brings it in and the branch can be deleted.
 
 ## Platforms
 
