@@ -261,7 +261,11 @@ where
         .focusable(true)
         .w_full()
         .gap(10.0)
-        .items_start()
+        // The box is 20 pt and a caption line box is 17 pt, so starting both at the same edge
+        // leaves the text's optical centre 1.5 pt above the box's — a single-line row looks
+        // cropped along the top. Centring the cross axis puts the box on the first line's
+        // centre; a wrapped label centres against the block, which still reads as one row.
+        .items_center()
         .on_press(on)
         .child(
             el().size(20.0, 20.0)
