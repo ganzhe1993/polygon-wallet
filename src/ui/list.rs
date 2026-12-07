@@ -278,7 +278,7 @@ where
         .role("button")
         .label(label)
         .focusable(true)
-        .size(30.0, ACTION_H)
+        .size(ACTION_H, ACTION_H)
         .radius(10.0)
         .center()
         .hover_brightness(if t.dark { 1.12 } else { 0.96 })
