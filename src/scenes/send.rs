@@ -6,6 +6,9 @@ use rune::TextEdit;
 
 pub(crate) fn scene_send(s: &mut State) {
     scene_home(s);
+    // A scene must not inherit the developer's saved order/caps from prefs.json: the snapshot
+    // documents the default (USDT first, POL last), not whatever this machine last chose.
+    s.send_settings = SendSettings::default();
     s.open_send();
     s.send.asset = Asset::Usdc;
     s.send.to = TextEdit::new(SCENE_RECIPIENT);
@@ -53,7 +56,8 @@ pub(crate) fn scene_send_error(s: &mut State) {
     s.send.phase = SignPhase::Broadcast;
 }
 
-/// The coin page with one cap filled, so the order rows, the field state and the Max switch
+/// The transfer settings page with one cap filled, so the order rows, the field state and the Max
+/// switch
 /// are all visible in one snapshot.
 pub(crate) fn scene_send_settings(s: &mut State) {
     scene_send(s);

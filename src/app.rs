@@ -428,8 +428,8 @@ impl State {
 
     /// 底部大菜单的入口：总回到该菜单的默认页。
     pub fn show_menu(&mut self, menu: Menu) {
-        // Leaving the coin page by the bottom menu must still flush a pending debounce, just as
-        // its back button does.
+        // Leaving the transfer settings page by the bottom menu must still flush a pending
+        // debounce, just as its back button does.
         if self.screen == Screen::SendSettings {
             self.commit_send_settings();
         }

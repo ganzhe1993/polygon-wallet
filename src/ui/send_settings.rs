@@ -1,4 +1,4 @@
-//! The send picker's coin page: drag the display order, cap each coin, and show or hide the
+//! The transfer settings page: drag the coin display order, cap each coin, and show or hide the
 //! Max shortcut.
 //!
 //! It is a screen rather than a dialog because the order is dragged and the caps are three

@@ -34,13 +34,13 @@ fn usdt_opens_first_and_pol_last() {
 }
 
 #[test]
-fn the_send_page_edit_button_opens_the_coin_page_and_a_move_keeps() {
+fn the_send_page_edit_button_opens_the_transfer_settings_and_a_move_keeps() {
     let _locale = i18n::test_guard();
     let mut rt = rt(State::with_fixtures());
     rt.state.open_send();
     settle(&mut rt);
     let ([hx, hy, hw, hh], _) = rt.presented("header").expect("标题栏");
-    let ([ex, ey, ew, eh], _) = rt.presented("send/edit").expect("币种设置按钮");
+    let ([ex, ey, ew, eh], _) = rt.presented("send/edit").expect("转账设置按钮");
     assert!(ex > hx + hw / 2.0, "设置按钮在标题栏右半边");
     assert!(ex + ew <= hx + hw, "设置按钮没有伸出标题栏");
     assert!(ey >= hy && ey + eh <= hy + hh, "设置按钮与标题栏同高");
@@ -160,7 +160,7 @@ fn typing_a_cap_saves_it_once_after_the_debounce() {
 }
 
 #[test]
-fn the_coin_settings_save_to_the_cloud_and_load_at_launch() {
+fn the_transfer_settings_save_to_the_cloud_and_load_at_launch() {
     let _locale = i18n::test_guard();
     i18n::set_locale(0);
     let vault = crate::keystore::memory();

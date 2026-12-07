@@ -120,9 +120,9 @@ pub(super) fn asset_picker(s: &State, t: &AppTheme) -> El {
     track
 }
 
-/// The send page's coin-settings entry in the titlebar, a round disc matching the back button.
-/// A page rather than a dialog: the order is something to drag and the caps are three fields,
-/// neither of which fits over the amount form without hiding it.
+/// The send page's transfer-settings entry in the titlebar, a round disc matching the back
+/// button. A page rather than a dialog: the order is something to drag and the caps are three
+/// fields, neither of which fits over the amount form without hiding it.
 pub(super) fn edit_assets(t: &AppTheme) -> El {
     let label = t!("send.edit");
     row()

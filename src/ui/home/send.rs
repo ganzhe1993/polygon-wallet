@@ -13,7 +13,7 @@ use parts::*;
 pub fn send(s: &State, t: &AppTheme) -> El {
     let k = crate::theme::kit(t.dark);
     // 转账不是分页，没有顶部子菜单；标题栏的返回按钮回到钱包主页。填写阶段在标题栏
-    // 右侧放币种设置，进入签名/结果后不再露出一个不会影响当前交易的按钮。
+    // 右侧放转账设置，进入签名/结果后不再露出一个不会影响当前交易的按钮。
     let trailing = (s.send.stage == SendStage::Compose).then(|| edit_assets(t));
     let top = ui::header(t, t!("send.title"), true, trailing);
     let mut items: Vec<El> = Vec::new();
@@ -68,7 +68,7 @@ pub fn send(s: &State, t: &AppTheme) -> El {
                             |s: &mut State| &mut s.send.amount,
                             model::amount_hint(),
                             false,
-                            // The coin page can hide the shortcut; the field itself stays.
+                            // Transfer settings can hide the shortcut; the field itself stays.
                             s.send_settings
                                 .show_max
                                 .then(|| max_button(t)),
