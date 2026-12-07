@@ -1,4 +1,4 @@
-use rune::{Align, El, TextStyle, col, el, row, text};
+use rune::{Align, El, TextStyle, col, el, text};
 use crate::app::{SendStage, State};
 use crate::i18n;
 use crate::model;
@@ -12,21 +12,16 @@ use parts::*;
 
 pub fn send(s: &State, t: &AppTheme) -> El {
     let k = crate::theme::kit(t.dark);
-    // 转账不是分页，没有顶部子菜单；标题栏的返回按钮回到钱包主页。
-    let top = ui::header(t, t!("send.title"), true, None);
+    // 转账不是分页，没有顶部子菜单；标题栏的返回按钮回到钱包主页。填写阶段在标题栏
+    // 右侧放币种设置，进入签名/结果后不再露出一个不会影响当前交易的按钮。
+    let trailing = (s.send.stage == SendStage::Compose).then(|| edit_assets(t));
+    let top = ui::header(t, t!("send.title"), true, trailing);
     let mut items: Vec<El> = Vec::new();
     let mut footer: Option<El> = None;
 
     match s.send.stage {
         SendStage::Compose => {
-            items.push(
-                row()
-                    .w_full()
-                    .gap(8.0)
-                    .center_y()
-                    .child(asset_picker(s, t).grow(1.0).min_w(0.0))
-                    .child(edit_assets(t)),
-            );
+            items.push(asset_picker(s, t));
             items.push(
                 text(i18n::tf(
                     "send.available",

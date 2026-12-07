@@ -60,7 +60,6 @@ pub fn receive(s: &State, t: &AppTheme) -> El {
                     .w_full()
                     .wrap_anywhere(),
             )
-            .child(ui::divider(t))
             .child(
                 row()
                     .key("receive/copy")

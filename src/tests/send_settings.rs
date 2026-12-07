@@ -39,6 +39,11 @@ fn the_send_page_edit_button_opens_the_coin_page_and_a_move_keeps() {
     let mut rt = rt(State::with_fixtures());
     rt.state.open_send();
     settle(&mut rt);
+    let ([hx, hy, hw, hh], _) = rt.presented("header").expect("标题栏");
+    let ([ex, ey, ew, eh], _) = rt.presented("send/edit").expect("币种设置按钮");
+    assert!(ex > hx + hw / 2.0, "设置按钮在标题栏右半边");
+    assert!(ex + ew <= hx + hw, "设置按钮没有伸出标题栏");
+    assert!(ey >= hy && ey + eh <= hy + hh, "设置按钮与标题栏同高");
     tap(&mut rt, "send/edit");
     assert_eq!(rt.state.screen, Screen::SendSettings);
     assert!(rt.presented("send-settings/order").is_some());
