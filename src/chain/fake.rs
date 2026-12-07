@@ -18,6 +18,13 @@ pub struct FakeChain {
     pub gas_estimate: Option<u64>,
     /// Makes the estimate call fail, so the caller's fallback is exercised.
     pub estimate_fails: bool,
+    /// What `token_balances` answers for every address, as USDT and USDC. `None` is a failed
+    /// read: every card keeps the number it already shows. The default is a failure so a test
+    /// that never configures it cannot have its fixture balances overwritten.
+    pub token_balances: Option<[u128; 2]>,
+    /// Every batch `token_balances` was asked for, in order: a test reads how many requests the
+    /// list made and which addresses each one covered.
+    pub token_balances_batches: std::sync::Mutex<Vec<Vec<String>>>,
 }
 
 #[cfg(test)]
@@ -39,6 +46,8 @@ impl Default for FakeChain {
             activity_page_size: None,
             gas_estimate: None,
             estimate_fails: false,
+            token_balances: None,
+            token_balances_batches: std::sync::Mutex::new(Vec::new()),
         }
     }
 }
@@ -47,6 +56,14 @@ impl Default for FakeChain {
 impl Chain for FakeChain {
     fn snapshot(&self, _address: &str) -> Result<Snapshot, ChainError> {
         Ok(self.snapshot.clone())
+    }
+
+    fn token_balances(&self, addresses: &[String]) -> Vec<Option<[u128; 2]>> {
+        self.token_balances_batches
+            .lock()
+            .expect("the test double's batch log")
+            .push(addresses.to_vec());
+        vec![self.token_balances; addresses.len()]
     }
 
     fn activity(

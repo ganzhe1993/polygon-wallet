@@ -601,3 +601,152 @@ fn the_wallet_entries_return_to_the_wallet_list() {
     );
     assert_eq!(rt.state.selected, Some(0), "保留当前钱包");
 }
+
+/// Frames until every card balance batch has answered. The read runs on a worker thread, so a
+/// fixed frame count is not enough; the warm-up lets the first on-screen reports turn into
+/// requests before the wait looks for an empty queue.
+fn wait_cards(rt: &mut Runtime<State>) {
+    for _ in 0..10 {
+        rt.frame(1.0 / 60.0);
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::time::Instant::now() < deadline && rt.state.cards_pending() {
+        rt.frame(1.0 / 60.0);
+    }
+    rt.settle_all();
+}
+
+/// A list of twelve wallets, all with the fixture's zero balances, and a chain double that
+/// answers the same two token balances for every address it is asked about. The double is
+/// returned too, so a test can read the batches the list actually sent.
+fn scene_list_twelve(
+    token_balances: Option<[u128; 2]>,
+) -> (State, std::sync::Arc<crate::chain::FakeChain>) {
+    let mut state = State::with_fixtures();
+    let fake = std::sync::Arc::new(crate::chain::FakeChain {
+        token_balances,
+        ..Default::default()
+    });
+    state.chain = fake.clone() as std::sync::Arc<dyn crate::chain::Chain>;
+    let template = state.wallets[0].clone();
+    for index in 1..12 {
+        let mut wallet = template.clone();
+        wallet.address = format!("0x{:040x}", index + 1);
+        wallet.name = format!("Wallet {index}");
+        wallet.order = index as i64;
+        // Already in saved order, which is the order the list draws.
+        state.wallets.push(wallet);
+    }
+    (state, fake)
+}
+
+/// The batches the list sent so far, as the address lists they covered.
+fn card_batches(fake: &std::sync::Arc<crate::chain::FakeChain>) -> Vec<Vec<String>> {
+    fake.token_balances_batches
+        .lock()
+        .expect("the batch log")
+        .clone()
+}
+
+#[test]
+fn the_list_reads_balances_for_the_cards_on_screen_only() {
+    let _locale = i18n::test_guard();
+    let (state, fake) = scene_list_twelve(Some([1_000_000, 2_000_000]));
+    let mut rt = rt(state);
+    wait_cards(&mut rt);
+
+    let batches = card_batches(&fake);
+    assert!(!batches.is_empty(), "the cards on screen are read");
+    assert!(
+        batches.len() <= 3,
+        "a screen is at most three requests: {batches:?}"
+    );
+    assert!(
+        batches.iter().all(|batch| batch.len() <= 4),
+        "a request covers at most four wallets: {batches:?}"
+    );
+
+    let usdt = |rt: &Runtime<State>, index: usize| {
+        rt.state.wallets[index].balances[Asset::Usdt.index()]
+    };
+    let read: Vec<usize> = (0..rt.state.wallets.len())
+        .filter(|index| usdt(&rt, *index) > 0)
+        .collect();
+    assert!(
+        read.len() >= 2 && read.len() < rt.state.wallets.len(),
+        "the screen reads some rows, never the whole list: {read:?}"
+    );
+    assert_eq!(
+        read,
+        (0..read.len()).collect::<Vec<_>>(),
+        "the rows read are the ones at the top of the saved order"
+    );
+    assert_eq!(
+        rt.state.wallets[0].balances[Asset::Usdc.index()],
+        2_000_000,
+        "both token balances land, in card order"
+    );
+
+    // A row below the fold costs nothing until it is scrolled into view.
+    let last = rt.state.wallets.len() - 1;
+    assert_eq!(usdt(&rt, last), 0, "the last row was not asked for");
+    rt.wheel(model::PHONE_W / 2.0, 420.0, -4000.0);
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    rt.settle_all();
+    wait_cards(&mut rt);
+    assert_eq!(
+        usdt(&rt, last),
+        1_000_000,
+        "a row that scrolls into view is read then"
+    );
+    assert!(
+        card_batches(&fake).len() > batches.len(),
+        "scrolling sends one more batch for the rows it revealed"
+    );
+    assert!(
+        !rt.state.cards_pending(),
+        "the list goes quiet with no read left in flight"
+    );
+}
+
+#[test]
+fn coming_back_to_the_list_reads_the_cards_again() {
+    let _locale = i18n::test_guard();
+    let (state, fake) = scene_list_twelve(Some([1_000_000, 2_000_000]));
+    let mut rt = rt(state);
+    wait_cards(&mut rt);
+    let first = card_batches(&fake).len();
+    assert!(first > 0, "the list was read once to begin with");
+
+    let address = rt.state.wallets[0].address.clone();
+    tap(&mut rt, &format!("wallet/{address}"));
+    settle(&mut rt);
+    rt.state.back();
+    settle(&mut rt);
+    wait_cards(&mut rt);
+    assert!(
+        card_batches(&fake).len() > first,
+        "a visit to the wallet and back starts a fresh read of the list"
+    );
+}
+
+#[test]
+fn a_failed_card_read_keeps_the_balance_already_on_screen() {
+    let _locale = i18n::test_guard();
+    let (mut state, _fake) = scene_list_twelve(None);
+    state.wallets[0].balances = [0, 7_000_000, 9_000_000];
+    let mut rt = rt(state);
+    wait_cards(&mut rt);
+    assert_eq!(
+        rt.state.wallets[0].balances,
+        [0, 7_000_000, 9_000_000],
+        "a refused read is not a zero balance"
+    );
+    assert!(
+        !rt.state.cards_pending(),
+        "the worker answered and nothing is left to wait for"
+    );
+}
+

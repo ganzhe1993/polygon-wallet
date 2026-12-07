@@ -5,6 +5,7 @@
 //! Handlers (`on_press`) call these methods; `view` only reads the result; `poll` moves time
 //! forward and drains the results of the chain/vault worker threads.
 
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -53,6 +54,7 @@ use list::wallet_order;
 use lock::LockEvent;
 use persist::Persist;
 use send::ReceiptCheck;
+use sync::CardBatch;
 
 /// One app-wide password protects every wallet; create, send, backup and QR all use it.
 pub use crate::keys::MIN_PASSWORD;
@@ -195,6 +197,19 @@ pub struct State {
     send_task: Option<Receiver<SendEvent>>,
     /// Read-only receipt checks for locally recorded pending transfers, one per hash.
     receipt_checks: Vec<ReceiptCheck>,
+    /// Addresses whose wallet card is on screen, as every card's `on_visible` reports them. Only
+    /// these are asked for balances, so a long list costs nothing until it is scrolled to.
+    card_visible: BTreeSet<String>,
+    /// When each address's card balances were last asked for, on the `tick` clock. Scrolling
+    /// back to a card inside the window does not ask again.
+    card_fresh: HashMap<String, f64>,
+    /// Balance batches in flight for the visible cards, at most `CARD_TASKS`.
+    card_tasks: Vec<CardBatch>,
+    /// Batches waiting for an in-flight slot, so a scroll never spawns a thread per card.
+    card_queue: VecDeque<Vec<String>>,
+    /// A card has reported a new on-screen address since the last pass, so `tick` has something
+    /// to look at. Without it every frame of a scroll would rebuild the rendered-address set.
+    card_dirty: bool,
     /// A create worker (key generation + sealing) in flight.
     create_task: Option<Receiver<CreateEvent>>,
     /// A key reveal or file write in flight.
@@ -374,6 +389,11 @@ impl State {
             sync_failed: false,
             send_task: None,
             receipt_checks: Vec::new(),
+            card_visible: BTreeSet::new(),
+            card_fresh: HashMap::new(),
+            card_tasks: Vec::new(),
+            card_queue: VecDeque::new(),
+            card_dirty: false,
             create_task: None,
             backup_task: None,
             password_task: None,
@@ -390,6 +410,13 @@ impl State {
     /// draws placeholders, so it must never write a profile, the cloud or the clock.
     pub(super) fn live(&self) -> bool {
         !self.is_scene
+    }
+
+    /// Whether a card balance read is still in flight or waiting for a slot. Tests wait on it;
+    /// no screen reads it, because the cards keep their last known numbers while it runs.
+    #[cfg(test)]
+    pub fn cards_pending(&self) -> bool {
+        !self.card_tasks.is_empty() || !self.card_queue.is_empty()
     }
 
     pub fn wallet(&self) -> Option<&Wallet> {
@@ -459,6 +486,7 @@ impl State {
             Screen::Home => {
                 self.selected = None;
                 self.screen = Screen::List;
+                self.forget_visible_cards();
             }
             Screen::History => {
                 self.history_task = None;

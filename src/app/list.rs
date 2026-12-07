@@ -13,6 +13,7 @@ impl State {
         self.forget_backup();
         self.list_edit = false;
         self.screen = Screen::List;
+        self.forget_visible_cards();
     }
 
     /// The edit button: browsing and reordering are two modes. Only the reorder mode draws the

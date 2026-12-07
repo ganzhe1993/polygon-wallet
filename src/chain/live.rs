@@ -185,6 +185,50 @@ impl LiveChain {
 }
 
 impl Chain for LiveChain {
+    fn token_balances(&self, addresses: &[String]) -> Vec<Option<[u128; 2]>> {
+        // Two `eth_call`s (USDT, USDC) per address, all in one batch. An address whose calls
+        // did not answer stays `None`; the caller keeps the number it already shows rather than
+        // presenting a failed read as a zero balance.
+        let usdt = evm::address_bytes(evm::USDT).expect("USDT contract literal");
+        let usdc = evm::address_bytes(evm::USDC).expect("USDC contract literal");
+        let call = |to: [u8; 20], data: Vec<u8>| {
+            json!([{"to": evm::hex_encode(&to), "data": evm::hex_encode(&data)}, "latest"])
+        };
+        let mut calls = Vec::with_capacity(addresses.len() * 2);
+        // Which address and which of its two assets each batch slot answers for.
+        let mut owners: Vec<(usize, usize)> = Vec::with_capacity(addresses.len() * 2);
+        for (index, address) in addresses.iter().enumerate() {
+            let Some(to) = evm::address_bytes(address) else {
+                continue;
+            };
+            let id = (index as u64) * 2 + 1;
+            calls.push((id, "eth_call", call(usdt, evm::erc20_balance_of(&to))));
+            calls.push((id + 1, "eth_call", call(usdc, evm::erc20_balance_of(&to))));
+            owners.push((index, 0));
+            owners.push((index, 1));
+        }
+        let mut seen: Vec<[Option<u128>; 2]> = vec![[None, None]; addresses.len()];
+        if calls.is_empty() {
+            return vec![None; addresses.len()];
+        }
+        let Ok(results) = self.rpc_batch(calls) else {
+            return vec![None; addresses.len()];
+        };
+        for (slot, (owner, asset)) in owners.iter().enumerate() {
+            if let Some(amount) = results.get(slot).and_then(|result| result.as_ref().ok())
+                .and_then(parse_quantity)
+            {
+                seen[*owner][*asset] = Some(amount);
+            }
+        }
+        seen.into_iter()
+            .map(|[usdt, usdc]| match (usdt, usdc) {
+                (Some(usdt), Some(usdc)) => Some([usdt, usdc]),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn snapshot(&self, address: &str) -> Result<Snapshot, ChainError> {
         let to = evm::address_bytes(address)
             .ok_or_else(|| ChainError::new("not a valid Polygon address"))?;

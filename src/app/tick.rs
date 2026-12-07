@@ -14,6 +14,8 @@ impl State {
         changed |= self.drain_toast(clock, tx);
         changed |= self.drain_scan(clock, tx);
         changed |= self.drain_refresh(clock, tx);
+        changed |= self.drain_card_balances(clock, tx);
+        self.refresh_visible_cards(clock, tx);
         changed |= self.drain_history(clock, tx);
         changed |= self.drain_setup(clock, tx);
         changed |= self.drain_load(clock, tx);

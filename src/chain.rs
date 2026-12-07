@@ -128,6 +128,11 @@ impl std::error::Error for ChainError {}
 /// Everything the app needs from the chain. Blocking; run it off the UI thread.
 pub trait Chain: Send + Sync {
     fn snapshot(&self, address: &str) -> Result<Snapshot, ChainError>;
+    /// USDT and USDC for several addresses at once, for the wallet list's cards. One entry per
+    /// address, in the same order; `None` is an address whose reads failed this time, so its
+    /// card keeps the number already on screen. It is one JSON-RPC batch per call, which is why
+    /// the list can refresh a whole screen for a round trip instead of one request per card.
+    fn token_balances(&self, addresses: &[String]) -> Vec<Option<[u128; 2]>>;
     /// One page of transfers, newest first. `None` asks for the first page; pass the previous
     /// page's `next` cursor to load older transfers.
     fn activity(
@@ -248,6 +253,33 @@ mod tests {
         let transfers = parse_activity(&value, me);
         assert_eq!(transfers.len(), 1);
         assert_eq!(transfers[0].hash, "0xok");
+    }
+
+    #[test]
+    #[ignore = "touches the public Polygon RPC"]
+    fn live_token_balances_answer_for_several_addresses_at_once() {
+        // One batch for two addresses, then each token read again on its own: the batch must
+        // answer in the caller's order, with USDT first and USDC second, which is the part a
+        // unit test cannot prove.
+        use crate::evm;
+        let chain = LiveChain::new();
+        let address = "0x1f8b4c2d7e6a9035bd41c8f70e29a6b35d8c4e17";
+        let addresses = vec![address.to_string(), "0x0000000000000000000000000000000000000001".to_string()];
+        let balances = chain.token_balances(&addresses);
+        assert_eq!(balances.len(), addresses.len(), "one entry per address");
+        let [usdt, usdc] = balances[0].expect("a funded account answered both tokens");
+        let of = |contract: &str| {
+            let to = evm::address_bytes(contract).expect("a token contract literal");
+            let holder = evm::address_bytes(address).expect("the test address");
+            let call = json!([
+                {"to": evm::hex_encode(&to), "data": evm::hex_encode(&evm::erc20_balance_of(&holder))},
+                "latest"
+            ]);
+            parse_quantity(&chain.rpc_call("eth_call", call).expect("a live eth_call"))
+                .expect("a quantity")
+        };
+        assert_eq!(usdt, of(evm::USDT), "the first slot is USDT");
+        assert_eq!(usdc, of(evm::USDC), "the second slot is USDC");
     }
 
     #[test]

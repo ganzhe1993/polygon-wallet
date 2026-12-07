@@ -1,4 +1,27 @@
-use super::{TryRecvError, channel, State, RefreshResult};
+use std::collections::BTreeSet;
+use std::sync::mpsc::Receiver;
+
+use rune::Tx;
+
+use super::{Asset, RefreshResult, Screen, State, TryRecvError, channel};
+
+/// How many cards one balance request covers. A card needs two `eth_call`s, so a batch of four
+/// is eight calls: small enough that a refused batch costs four rows, large enough that a whole
+/// screen is two or three requests instead of one per card.
+const CARD_CHUNK: usize = 4;
+/// How many batches may be in flight at once. A screen is two or three chunks, which the
+/// endpoint rotation spreads over different nodes; three also keeps a fast scroll from opening
+/// a thread per card.
+const CARD_TASKS: usize = 3;
+/// How long a card's balance counts as fresh. Scrolling back within it does not ask again.
+const CARD_TTL: f64 = 20.0;
+
+/// One balance batch in flight: the addresses it covers, in order, and the worker's answer,
+/// one entry per address.
+pub(super) struct CardBatch {
+    addresses: Vec<String>,
+    result: Receiver<Vec<Option<[u128; 2]>>>,
+}
 
 impl State {
     /// Starts a balance/activity read for the selected wallet. Replacing a receiver drops the
@@ -34,7 +57,174 @@ impl State {
         self.syncing = true;
         self.sync_failed = false;
     }
+}
 
+impl State {
+    /// One card's on-screen report, from `El::on_visible`. Balances are read for the cards the
+    /// user can see, so a long list costs nothing until it is scrolled to.
+    pub fn card_visible(&mut self, address: &str, on: bool, tx: &mut Tx) {
+        if !on {
+            self.card_visible.remove(address);
+            return;
+        }
+        self.card_visible.insert(address.to_string());
+        // Every report is worth a pass, even for an address the set already holds: a card that
+        // was filtered away leaves its address behind, so coming back must ask again rather
+        // than trust the entry it left.
+        self.card_dirty = true;
+        // Which cards are on screen is not drawn: nothing needs a new frame, only the poll
+        // that turns the report into requests.
+        tx.live_only();
+        tx.request_poll();
+    }
+
+    /// Forgets which cards were on screen. Every visit to the list starts from nothing, so a
+    /// wallet is read again instead of trusting the report it left behind.
+    pub(super) fn forget_visible_cards(&mut self) {
+        self.card_visible.clear();
+        self.card_fresh.clear();
+        self.card_dirty = false;
+    }
+
+    /// Starts the balance read for every card on screen, in batches of [`CARD_CHUNK`]. Called
+    /// from `tick`, because the report above only records an address; deciding what it means
+    /// (a chunk to request, a card that is already fresh) belongs here.
+    pub(super) fn refresh_visible_cards(&mut self, clock: f64, tx: &mut Tx) {
+        // Off the list the cards are unloaded, and an unmounted element never reports `false`.
+        // Starting clean keeps the next visit honest: a wallet that was on screen before is
+        // asked for again instead of keeping a number nobody has re-read.
+        if self.screen != Screen::List {
+            self.forget_visible_cards();
+            return;
+        }
+        if !self.live() || self.card_visible.is_empty() {
+            return;
+        }
+        // Only a new on-screen report can make a card due: a card that stays visible is not
+        // re-read on a timer, so an idle list does no work at all.
+        if !self.card_dirty {
+            return;
+        }
+        self.card_dirty = false;
+        // A card a search or an edit unmounted also never reports `false`, so cut the report
+        // down to what the view draws this frame before asking for anything.
+        let query = self.search.text.trim().to_string();
+        let rendered: BTreeSet<&str> = self
+            .wallets
+            .iter()
+            .filter(|wallet| wallet.matches(&query))
+            .map(|wallet| wallet.address.as_str())
+            .collect();
+        self.card_visible.retain(|address| rendered.contains(address.as_str()));
+        if self.card_visible.is_empty() {
+            return;
+        }
+        // The saved order, so the rows near the top of the list are the ones that land first.
+        let wanted: Vec<String> = self
+            .wallets
+            .iter()
+            .filter(|wallet| self.card_visible.contains(&wallet.address))
+            .filter(|wallet| !self.card_busy(&wallet.address))
+            .filter(|wallet| {
+                let asked = self
+                    .card_fresh
+                    .get(&wallet.address)
+                    .copied()
+                    .unwrap_or(f64::NEG_INFINITY);
+                clock - asked >= CARD_TTL
+            })
+            .map(|wallet| wallet.address.clone())
+            .collect();
+        for chunk in wanted.chunks(CARD_CHUNK) {
+            let chunk = chunk.to_vec();
+            if self.card_tasks.len() < CARD_TASKS {
+                self.start_card_batch(chunk, clock);
+            } else {
+                self.card_queue.push_back(chunk);
+            }
+        }
+        if !self.card_tasks.is_empty() {
+            // The answer arrives on a worker thread: poll for it instead of blocking a frame.
+            tx.wake_at(clock + 0.2);
+        }
+    }
+
+    /// Whether this address already has a read in flight or waiting for a slot.
+    fn card_busy(&self, address: &str) -> bool {
+        self.card_tasks.iter().any(|batch| {
+            batch
+                .addresses
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(address))
+        }) || self
+            .card_queue
+            .iter()
+            .any(|chunk| chunk.iter().any(|known| known.eq_ignore_ascii_case(address)))
+    }
+
+    /// Hands one batch to a worker thread. The clock is recorded here rather than when the
+    /// answer lands, so a request that never comes back still ages out of the freshness window
+    /// instead of being retried on every frame.
+    fn start_card_batch(&mut self, addresses: Vec<String>, clock: f64) {
+        for address in &addresses {
+            self.card_fresh.insert(address.clone(), clock);
+        }
+        let chain = self.chain.clone();
+        let batch = addresses.clone();
+        let (sender, result) = channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(chain.token_balances(&batch));
+        });
+        self.card_tasks.push(CardBatch { addresses, result });
+    }
+
+    pub(super) fn drain_card_balances(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        let mut answers = Vec::new();
+        self.card_tasks.retain_mut(|batch| match batch.result.try_recv() {
+            Ok(values) => {
+                answers.push((batch.addresses.clone(), values));
+                false
+            }
+            Err(TryRecvError::Empty) => true,
+            Err(TryRecvError::Disconnected) => false,
+        });
+        for (addresses, values) in answers {
+            for (address, value) in addresses.iter().zip(values) {
+                // A failed read keeps the number already on screen, which is what a syncing
+                // list should show: the last answer, not a zero pretending to be a balance.
+                let Some([usdt, usdc]) = value else { continue };
+                let usdt_at = Asset::Usdt.index();
+                let usdc_at = Asset::Usdc.index();
+                let wallet = self
+                    .wallets
+                    .iter_mut()
+                    .find(|wallet| wallet.address.eq_ignore_ascii_case(address));
+                if let Some(wallet) = wallet
+                    && (wallet.balances[usdt_at] != usdt || wallet.balances[usdc_at] != usdc)
+                {
+                    wallet.balances[usdt_at] = usdt;
+                    wallet.balances[usdc_at] = usdc;
+                    changed = true;
+                }
+            }
+        }
+        while self.card_tasks.len() < CARD_TASKS {
+            let Some(mut chunk) = self.card_queue.pop_front() else {
+                break;
+            };
+            // A card that scrolled away while its batch waited is no longer worth a request.
+            chunk.retain(|address| self.card_visible.contains(address));
+            if chunk.is_empty() {
+                continue;
+            }
+            self.start_card_batch(chunk, clock);
+        }
+        if !self.card_tasks.is_empty() || !self.card_queue.is_empty() {
+            tx.wake_at(clock + 0.2);
+        }
+        changed
+    }
 }
 
 impl State {

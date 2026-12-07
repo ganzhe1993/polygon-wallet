@@ -363,6 +363,13 @@ right.
   a drop among hidden rows would be a move the user cannot see. (`src/app/list.rs`,
   `src/ui/list.rs`, `src/store.rs`)
 
+- **The wallet list reads balances for the cards on screen, four per request.** Each card
+  reports through `El::on_visible`; `State::refresh_visible_cards` turns those reports into one
+  JSON-RPC batch of up to four addresses (two `eth_call`s each) on a worker thread, three in
+  flight at most. A card below the fold is not read until it is scrolled to, and a list refresh
+  never writes the profile back to D1: that path costs an Argon2id and two D1 round trips per
+  wallet, for numbers the next launch re-reads anyway. (`src/app/sync.rs`, `src/chain/live.rs`,
+  `src/ui/list/card.rs`)
 - **The QR is the raw key; the backup is a standard keystore.** Once the vault has opened the row,
   the QR contains `0x` + 64 hex and any EVM wallet can import it, so the screen must warn that
   anyone who sees it controls the wallet. The file path writes a standard Ethereum keystore v3 JSON
@@ -759,6 +766,12 @@ a single rev only if it still matches that tree.
   above it, and `key_layer`/`on_key_preview` see a key before the focused control. Read
   "Key routing" in `crates/rune/README.md` before adding a handler to a sheet.
   (`crates/rune/README.md`)
+- **`El::on_visible` is an IntersectionObserver, not a scroll callback.** It reports `true` when
+  half the element shows in the window or its scroll viewport and `false` when it leaves, only
+  on threshold crossings — and an element that unmounts never reports `false`, so a report set
+  kept for later has to be pruned against what the view draws. A handler that only records a
+  set pairs `tx.live_only()` with `tx.request_poll()` and costs no frame.
+  (`crates/rune/src/el/layout_watch.rs`, `crates/rune/src/runtime/any_handlers_tests.rs`)
 - **`El::test_id` is a second selector.** `.key` is retained identity; `test_id` is the automation
   id on `ElementInfo` (and the web DOM), so a test can survive a key rename. (`el/a11y.rs`)
 - **Accessibility is built from the tree, not from wrappers.** Unlabelled layout wrappers are

@@ -14,21 +14,35 @@ use crate::ui::{self, icons};
 /// A wallet while browsing: the whole card opens it, and the reorder controls are absent.
 pub(super) fn open_card(t: &AppTheme, wallet: &Wallet) -> El {
     let address = wallet.address.clone();
-    ui::tap_card(
-        t,
-        &format!("wallet/{}", wallet.address),
-        wallet.name.clone(),
-        move |s: &mut State| s.open_wallet_by_address(&address),
+    watch(
+        wallet,
+        ui::tap_card(
+            t,
+            &format!("wallet/{}", wallet.address),
+            wallet.name.clone(),
+            move |s: &mut State| s.open_wallet_by_address(&address),
+        )
+        .child(wallet_body(t, wallet, false, false)),
     )
-    .child(wallet_body(t, wallet, false, false))
+}
+
+/// Reports when this card is on screen. That report is what makes the list read balances
+/// lazily: a wallet below the fold is never asked for until it is scrolled into view, and the
+/// reorder card reports the same way so the numbers stay live while rows are dragged.
+fn watch(wallet: &Wallet, card: El) -> El {
+    let address = wallet.address.clone();
+    card.on_visible(move |s: &mut State, on, tx| s.card_visible(&address, on, tx))
 }
 
 /// A wallet in reorder mode: the card no longer opens the wallet; the sortable slot owns the
 /// drag. The grip is drawn only when the full list is shown (a filtered list cannot be dragged).
 pub(super) fn edit_card(t: &AppTheme, wallet: &Wallet, draggable: bool) -> El {
-    ui::card(t)
-        .key(format!("wallet/{}", wallet.address))
-        .child(wallet_body(t, wallet, true, draggable))
+    watch(
+        wallet,
+        ui::card(t)
+            .key(format!("wallet/{}", wallet.address))
+            .child(wallet_body(t, wallet, true, draggable)),
+    )
 }
 
 fn wallet_body(t: &AppTheme, wallet: &Wallet, editing: bool, draggable: bool) -> El {
