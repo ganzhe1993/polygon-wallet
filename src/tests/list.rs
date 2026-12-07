@@ -740,7 +740,7 @@ fn a_fast_scroll_reads_where_it_stops_not_every_row_it_passes() {
 }
 
 #[test]
-fn coming_back_to_the_list_reads_the_cards_again() {
+fn flipping_between_the_list_and_settings_keeps_fresh_numbers() {
     let _locale = i18n::test_guard();
     let (state, fake) = scene_list_of(12, Some([1_000_000, 2_000_000]));
     let mut rt = rt(state);
@@ -748,15 +748,19 @@ fn coming_back_to_the_list_reads_the_cards_again() {
     let first = card_batches(&fake).len();
     assert!(first > 0, "the list was read once to begin with");
 
-    let address = rt.state.wallets[0].address.clone();
-    tap(&mut rt, &format!("wallet/{address}"));
-    settle(&mut rt);
-    rt.state.back();
-    settle(&mut rt);
+    // The two pages are rebuilt on every switch, so every card reports again on the way back:
+    // the 20 s freshness window is what keeps that from turning into a request per flip.
+    for _ in 0..3 {
+        tap(&mut rt, "menu/settings");
+        settle(&mut rt);
+        tap(&mut rt, "menu/wallet");
+        settle(&mut rt);
+    }
     wait_cards(&mut rt);
-    assert!(
-        card_batches(&fake).len() > first,
-        "a visit to the wallet and back starts a fresh read of the list"
+    assert_eq!(
+        card_batches(&fake).len(),
+        first,
+        "coming back to a list read seconds ago costs nothing"
     );
 }
 

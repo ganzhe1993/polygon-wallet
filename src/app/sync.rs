@@ -83,11 +83,13 @@ impl State {
         tx.request_poll();
     }
 
-    /// Forgets which cards were on screen. Every visit to the list starts from nothing, so a
-    /// wallet is read again instead of trusting the report it left behind.
+    /// Forgets which cards were on screen, so the next visit starts from the reports the view
+    /// makes then instead of the ones the last visit left behind.
+    ///
+    /// The freshness stamps stay: looking at Settings and coming straight back is not a reason
+    /// to re-read numbers that are seconds old, and the window lets go on its own.
     pub(super) fn forget_visible_cards(&mut self) {
         self.card_visible.clear();
-        self.card_fresh.clear();
         self.card_dirty = false;
         self.card_rest = 0.0;
     }

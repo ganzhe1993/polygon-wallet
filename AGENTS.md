@@ -369,10 +369,11 @@ right.
   flight at most. A card below the fold is not read until it is scrolled to, and a report only
   becomes a request once the scroll has rested for 0.2 s, so a fling reads the screen it stops on
   instead of every card it crosses. The card draws USDT and USDC only, so that is all the list
-  reads: POL comes from the wallet's own `snapshot` when it is opened. A list refresh never
-  writes the profile back to D1: that path costs an Argon2id and two D1 round trips per wallet,
-  for numbers the next launch re-reads anyway. (`src/app/sync.rs`, `src/chain/live.rs`,
-  `src/ui/list/card.rs`)
+  reads: POL comes from the wallet's own `snapshot` when it is opened. Coming back to the list
+  inside the 20 s freshness window reads nothing again, so flipping to Settings and back is not
+  a request per flip. A list refresh never writes the profile back to D1: that path costs an
+  Argon2id and two D1 round trips per wallet, for numbers the next launch re-reads anyway.
+  (`src/app/sync.rs`, `src/chain/live.rs`, `src/ui/list/card.rs`)
 - **The QR is the raw key; the backup is a standard keystore.** Once the vault has opened the row,
   the QR contains `0x` + 64 hex and any EVM wallet can import it, so the screen must warn that
   anyone who sees it controls the wallet. The file path writes a standard Ethereum keystore v3 JSON
