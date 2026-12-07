@@ -53,6 +53,8 @@ pub(crate) const SCENES: &[Scene] = &[
     ("home-remove-error", home::scene_home_remove_error),
     ("backup-warning", backup::scene_backup_warning),
     ("backup-options", backup::scene_backup_options),
+    ("backup-gate", backup::scene_backup_gate),
+    ("backup-gate-denied", backup::scene_backup_gate_denied),
     ("backup-qr", backup::scene_backup_qr),
     ("backup-qr-gate", backup::scene_backup_qr_gate),
     ("backup-file", backup::scene_backup_file),

@@ -1,5 +1,5 @@
 use super::{
-    drain_all, PathBuf, channel, Zeroizing, keys, KeyError, keystore, Screen, State,
+    drain_all, PathBuf, channel, Zeroizing, gate, keys, KeyError, keystore, Screen, State,
     cloud_failure,
 };
 use crate::backup;
@@ -25,6 +25,12 @@ pub struct BackupForm {
     pub working: bool,
     /// A native Save dialog is open; the file is written only after its answer.
     pub picking: bool,
+    /// The stage the system gate is unlocking for. `Some` while that check is in flight.
+    pub pending: Option<BackupStage>,
+    /// The asynchronous UI prompt (Android) has been requested and has not answered yet.
+    pub prompt_open: bool,
+    /// The flow needs an asynchronous request; `tick` issues it once, from the frame's Tx.
+    pub prompt_wanted: bool,
 }
 
 impl Default for BackupForm {
@@ -36,12 +42,17 @@ impl Default for BackupForm {
             saved_path: None,
             working: false,
             picking: false,
+            pending: None,
+            prompt_open: false,
+            prompt_wanted: false,
         }
     }
 }
 
 /// What the backup worker reports back to `tick`.
 pub enum BackupEvent {
+    /// The system gate answered for the stage in `pending`.
+    Authorized(Result<(), gate::GateError>),
     Revealed(Result<Zeroizing<String>, BackupFailure>),
     Saved(Result<PathBuf, BackupFailure>),
 }
@@ -70,7 +81,11 @@ impl State {
     /// Forgets any exported key or typed app password. Called by every navigation path out
     /// of the backup screen; the QR is never left behind in `State`.
     pub(super) fn forget_backup(&mut self) {
-        if self.backup.secret.is_some() || self.backup_task.is_some() {
+        if self.backup.secret.is_some()
+            || self.backup_task.is_some()
+            || self.backup.pending.is_some()
+            || self.backup.prompt_open
+        {
             self.clear_backup_fields();
             self.backup = BackupForm::default();
             self.backup_task = None;
@@ -123,19 +138,81 @@ impl State {
                 self.backup_task = None;
                 self.backup.working = false;
                 self.backup.picking = false;
+                self.backup.pending = None;
+                self.backup.prompt_open = false;
+                self.backup.prompt_wanted = false;
                 self.backup.stage = BackupStage::Options;
             }
         }
     }
 
-    /// Opens the password form. Nothing is exported until Unlock is pressed.
+    /// Opens the QR page, once the operating system has confirmed who is present. Both backup
+    /// methods leave the vault — this one with the raw key on screen — so an unlocked window
+    /// alone is not enough, exactly as it is not enough to sign a transfer.
+    pub fn backup_open_qr(&mut self) {
+        self.request_backup_access(BackupStage::Qr);
+    }
+
+    /// Opens the encrypted-file page, behind the same system check: the file is a portable copy
+    /// that any compatible wallet can import, so it is worth the same confirmation as the QR.
     pub fn backup_open_file(&mut self) {
-        self.backup.stage = BackupStage::File;
+        self.request_backup_access(BackupStage::File);
+    }
+
+    /// Asks the platform gate before a key-export page is drawn. A target with no callable
+    /// system gate was already gated by the app password at launch and goes straight through;
+    /// a scene is a fixture and must never raise a prompt.
+    fn request_backup_access(&mut self, target: BackupStage) {
+        if self.backup.stage != BackupStage::Options
+            || self.backup.pending.is_some()
+            || self.backup_task.is_some()
+            || self.backup.picking
+        {
+            return;
+        }
+        self.backup.error = None;
+        if !self.live() {
+            self.enter_backup_stage(target);
+            return;
+        }
+        self.backup.pending = Some(target);
+        if self.gate.requests_from_ui() {
+            // Android's prompt belongs to the activity: drain_backup asks for it with the Tx.
+            self.backup.prompt_wanted = true;
+            return;
+        }
+        let gate = self.gate.clone();
+        let (sender, receiver) = channel();
+        std::thread::spawn(move || {
+            // Windows Hello, Touch ID and the Linux prompts block, so they run here rather
+            // than in the frame that drew the card.
+            let answer = match gate.status() {
+                gate::GateStatus::Ready => gate.unlock(),
+                // An enrolled method that will not run is not a reason to open the key.
+                gate::GateStatus::NeedsSetup => Err(gate::GateError::Unavailable),
+                gate::GateStatus::Unsupported => Ok(()),
+            };
+            let _ = sender.send(BackupEvent::Authorized(answer));
+        });
+        self.backup_task = Some(receiver);
+    }
+
+    /// Draws the page the gate has cleared. Only `request_backup_access` and scene fixtures
+    /// reach this; the QR still reads the key only when its own button is pressed.
+    fn enter_backup_stage(&mut self, target: BackupStage) {
+        self.backup.pending = None;
+        self.backup.prompt_open = false;
+        self.backup.prompt_wanted = false;
         self.backup.error = None;
         self.backup.saved_path = None;
         self.backup.working = false;
         self.backup.picking = false;
         self.backup.secret = None;
+        match target {
+            BackupStage::Qr | BackupStage::File => self.backup.stage = target,
+            // Only the two key-export pages are gated; the warning and options are not.
+            BackupStage::Warning | BackupStage::Options => {}
+        }
     }
 
     /// Reads and unlocks the key only when the QR is actually requested, then hands the worker
@@ -268,6 +345,15 @@ impl State {
         self.backup_task = None;
         self.backup.working = false;
         match event {
+            BackupEvent::Authorized(Ok(())) => {
+                if let Some(target) = self.backup.pending.take() {
+                    self.enter_backup_stage(target);
+                }
+            }
+            BackupEvent::Authorized(Err(_)) => {
+                self.backup.pending = None;
+                self.backup.error = Some("backup.gate_denied");
+            }
             BackupEvent::Revealed(Ok(secret)) => {
                 self.backup.secret = Some(secret);
                 self.backup.error = None;
@@ -295,11 +381,38 @@ impl State {
         true
     }
 
+    /// Applies the asynchronous prompt's answer (Android). A request whose flow moved on is
+    /// ignored, so leaving the screen mid-prompt cannot open a page afterwards.
+    pub(super) fn apply_backup_presence(&mut self, result: rune::UserPresenceResult) {
+        self.backup.prompt_open = false;
+        let Some(target) = self.backup.pending else { return };
+        match result {
+            Ok(()) => self.enter_backup_stage(target),
+            Err(_) => {
+                self.backup.pending = None;
+                self.backup.error = Some("backup.gate_denied");
+            }
+        }
+    }
+
 }
 
 impl State {
     pub(super) fn drain_backup(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
         let mut changed = false;
+
+        // The asynchronous prompt (Android) is issued from here: the frame's Tx is the only
+        // route to the activity that owns it.
+        if self.backup.prompt_wanted && !self.backup.prompt_open {
+            self.backup.prompt_wanted = false;
+            self.backup.prompt_open = true;
+            let reason = crate::i18n::t("backup.presence_reason").to_string();
+            tx.request_user_presence(
+                rune::UserPresenceOptions::new(reason),
+                |state: &mut State, result, _tx| state.apply_backup_presence(result),
+            );
+            changed = true;
+        }
 
         // Backup worker: one reveal or one encrypted file write at a time.
         let (events, connected) = drain_all(&mut self.backup_task);
@@ -309,10 +422,12 @@ impl State {
         }
         if !connected {
             // The sender dropping after its last message is normal; only a channel that closed
-            // with no answer at all is a failed worker.
+            // with no answer at all is a failed worker. A gate check that died this way must
+            // not leave the options page waiting forever.
             self.backup_task = None;
             if !had_event {
                 self.backup.working = false;
+                self.backup.pending = None;
                 self.backup.error = Some("backup.failed");
                 changed = true;
             }

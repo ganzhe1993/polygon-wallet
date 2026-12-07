@@ -38,10 +38,13 @@ fn the_backup_qr_shows_the_vault_key_and_forgets_it_on_exit() {
     state.backup_proceed();
     let mut rt = rt(state);
     tap(&mut rt, "backup/method-qr");
+    // The QR page opens only after the operating system has confirmed who is present.
+    wait_backup(&mut rt, BackupStage::Qr);
     assert!(
         rt.presented("backup/qr").is_none(),
         "the QR appears only after the vault answers"
     );
+    tap(&mut rt, "backup/unlock-qr");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while rt.state.backup.secret.is_none() && std::time::Instant::now() < deadline {
         rt.frame(1.0 / 60.0);
@@ -71,12 +74,14 @@ fn the_test_build_has_no_backup_destination() {
     let _locale = i18n::test_guard();
     let mut state = backup_state([0x22u8; 32]);
     state.backup_proceed();
-    state.backup_open_file();
+    let mut rt = rt(state);
+    tap(&mut rt, "backup/method-file");
+    wait_backup(&mut rt, BackupStage::File);
     // The test build has no destination on purpose: this proves a unit test can never
     // overwrite the developer's file.
-    state.backup_save();
-    assert_eq!(state.backup.error, Some("backup.no_folder"));
-    assert!(state.backup.saved_path.is_none());
+    rt.state.backup_save();
+    assert_eq!(rt.state.backup.error, Some("backup.no_folder"));
+    assert!(rt.state.backup.saved_path.is_none());
 }
 
 #[test]
@@ -86,8 +91,9 @@ fn the_save_dialog_chooses_where_the_encrypted_file_goes() {
     let address = crate::evm::address_from_key(&key).expect("a valid key");
     let mut state = backup_state(key);
     state.backup_proceed();
-    state.backup_open_file();
     let mut rt = rt(state);
+    tap(&mut rt, "backup/method-file");
+    wait_backup(&mut rt, BackupStage::File);
     tap(&mut rt, "backup/save");
 
     let (kind, options) = rt.file_dialog().expect("Save asks for a destination");
@@ -122,8 +128,9 @@ fn cancelling_the_save_dialog_writes_nothing_and_keeps_the_form() {
     let _locale = i18n::test_guard();
     let mut state = backup_state([0x55u8; 32]);
     state.backup_proceed();
-    state.backup_open_file();
     let mut rt = rt(state);
+    tap(&mut rt, "backup/method-file");
+    wait_backup(&mut rt, BackupStage::File);
     tap(&mut rt, "backup/save");
     assert!(rt.file_dialog().is_some(), "a dialog is waiting");
 
@@ -133,5 +140,77 @@ fn cancelling_the_save_dialog_writes_nothing_and_keeps_the_form() {
     assert!(!rt.state.backup.picking);
     assert!(rt.state.backup.saved_path.is_none());
     assert_eq!(rt.state.backup.error, None);
+    assert!(rt.presented("backup/save").is_some());
+}
+
+#[test]
+fn a_refused_system_unlock_keeps_both_backup_pages_shut() {
+    let _locale = i18n::test_guard();
+    let mut state = backup_state([0x33u8; 32]);
+    state.backup_proceed();
+    state.gate = std::sync::Arc::new(crate::gate::FakeGate::new(
+        crate::gate::GateStatus::Ready,
+        false,
+    ));
+    let mut rt = rt(state);
+
+    tap(&mut rt, "backup/method-qr");
+    wait_backup_gate(&mut rt);
+    assert_eq!(
+        rt.state.backup.stage,
+        BackupStage::Options,
+        "a cancelled unlock leaves the choice on screen"
+    );
+    assert_eq!(rt.state.backup.error, Some("backup.gate_denied"));
+    assert!(rt.presented("backup/qr").is_none());
+
+    tap(&mut rt, "backup/method-file");
+    wait_backup_gate(&mut rt);
+    assert_eq!(
+        rt.state.backup.stage,
+        BackupStage::Options,
+        "the file form is behind the same check"
+    );
+    assert!(rt.presented("backup/save").is_none());
+    assert!(rt.state.backup.secret.is_none());
+}
+
+#[test]
+fn an_asynchronous_system_prompt_authorizes_the_backup() {
+    let _locale = i18n::test_guard();
+    let mut state = backup_state([0x66u8; 32]);
+    state.backup_proceed();
+    state.gate = std::sync::Arc::new(crate::gate::FakeGate::with_ui_presence());
+    let mut rt = rt(state);
+
+    tap(&mut rt, "backup/method-qr");
+    assert_eq!(
+        rt.state.backup.stage,
+        BackupStage::Options,
+        "the page waits for the activity's prompt"
+    );
+    assert!(
+        rt.user_presence().is_some(),
+        "the backup asks the OS before it opens the page"
+    );
+    rt.resolve_user_presence(Ok(())).unwrap();
+    wait_backup(&mut rt, BackupStage::Qr);
+    assert!(rt.presented("backup/unlock-qr").is_some());
+}
+
+#[test]
+fn a_target_without_a_system_gate_still_opens_the_backup() {
+    let _locale = i18n::test_guard();
+    let mut state = backup_state([0x77u8; 32]);
+    state.backup_proceed();
+    // `grant: false` proves the fallback never calls `unlock`: the launch password already
+    // gated this target, and a backup must not fail for a prompt it cannot show.
+    state.gate = std::sync::Arc::new(crate::gate::FakeGate::new(
+        crate::gate::GateStatus::Unsupported,
+        false,
+    ));
+    let mut rt = rt(state);
+    tap(&mut rt, "backup/method-file");
+    wait_backup(&mut rt, BackupStage::File);
     assert!(rt.presented("backup/save").is_some());
 }

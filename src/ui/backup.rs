@@ -4,6 +4,10 @@
 //! one stage only: `backup/back`, `common.done` and every route out of the screen clear it.
 //! The QR path paints the key straight from a `Zeroizing<String>`; the file path encrypts on a
 //! worker thread and never puts the key in the view at all.
+//!
+//! Both methods are behind the same system gate as a transfer: tapping either card asks the
+//! operating system who is present, and the page opens only after it answers. While that check
+//! runs (or after it was refused) the options page says so instead of moving on.
 
 use rune::{Align, El, col, el, row, text};
 
@@ -20,7 +24,7 @@ pub fn backup(s: &State, t: &AppTheme) -> El {
 
     match s.backup.stage {
         BackupStage::Warning => warning(t, &mut items),
-        BackupStage::Options => options(t, &mut items),
+        BackupStage::Options => options(s, t, &mut items),
         BackupStage::Qr => qr_stage(s, t, &mut items),
         BackupStage::File => file_stage(s, t, &mut items),
     }
@@ -96,7 +100,7 @@ fn point(t: &AppTheme, message: impl Into<String>) -> El {
         )
 }
 
-fn options(t: &AppTheme, items: &mut Vec<El>) {
+fn options(s: &State, t: &AppTheme, items: &mut Vec<El>) {
     items.push(ui::section(t, t!("backup.choose_title")));
     items.push(method(
         t,
@@ -104,7 +108,7 @@ fn options(t: &AppTheme, items: &mut Vec<El>) {
         icons::key(20.0, t.brand),
         t!("backup.qr_title"),
         t!("backup.qr_body"),
-        |s: &mut State| s.backup_show_qr(),
+        |s: &mut State| s.backup_open_qr(),
     ));
     items.push(method(
         t,
@@ -114,6 +118,18 @@ fn options(t: &AppTheme, items: &mut Vec<El>) {
         t!("backup.file_body"),
         |s: &mut State| s.backup_open_file(),
     ));
+    // The page does not move until the system answers: the notice is the only feedback while
+    // the platform's prompt is up, and it is where a refusal lands.
+    if s.backup.pending.is_some() {
+        items.push(ui::notice(
+            t,
+            icons::shield(15.0, t.muted),
+            t!("backup.gate_waiting"),
+        ));
+    }
+    if let Some(error) = s.backup.error {
+        items.push(ui::notice(t, icons::alert(15.0, t.warn), i18n::t(error)));
+    }
     items.push(ui::notice(
         t,
         icons::alert(15.0, t.warn),

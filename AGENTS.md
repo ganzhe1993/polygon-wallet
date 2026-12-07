@@ -381,7 +381,11 @@ right.
   (PBKDF2-HMAC-SHA256 + AES-128-CTR + Keccak MAC) encrypted with the same app password, so
   MetaMask/Geth and similar wallets can import it. A private key must never reach a file,
   application directory, environment variable, plaintext `Debug`, log or network payload by any
-  other path.
+  other path. Both methods ask the platform `SystemGate` again before their page opens — the QR
+  page and the file form — because each one hands out a copy of the key; a cancelled or refused
+  unlock keeps the options page up with an error, and only a target whose gate is `Unsupported`
+  (already gated by the app password at launch) goes straight through.
+  (`src/app/backup.rs` → `request_backup_access`)
 - **A scanned QR fills one recipient, from a known encoding only.** The Send form's scanner
   accepts a plain `0x` address, an EIP-681 native payment (`ethereum:0x…@137?value=…`) and an
   EIP-681 ERC-20 transfer, where the recipient is the `address=` query value and never the token

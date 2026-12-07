@@ -231,6 +231,25 @@ pub(super) fn tight_gas_send(gas_estimate: Option<u64>, estimate_fails: bool) ->
     state
 }
 
+/// Steps frames until the backup flow reaches `stage`. The system gate and the key worker
+/// both run off-thread, so a fixed number of frames is not enough.
+pub(super) fn wait_backup(rt: &mut Runtime<State>, stage: BackupStage) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while rt.state.backup.stage != stage && std::time::Instant::now() < deadline {
+        rt.frame(1.0 / 60.0);
+    }
+    rt.settle_all();
+}
+
+/// Steps frames until the backup flow's system check has answered, granted or not.
+pub(super) fn wait_backup_gate(rt: &mut Runtime<State>) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while rt.state.backup.pending.is_some() && std::time::Instant::now() < deadline {
+        rt.frame(1.0 / 60.0);
+    }
+    rt.settle_all();
+}
+
 pub(super) fn backup_state(key: [u8; 32]) -> State {
     let mut state = State::with_fixtures();
     let address = crate::evm::address_from_key(&key).expect("a valid key");

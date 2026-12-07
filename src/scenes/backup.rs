@@ -18,6 +18,18 @@ pub(crate) fn scene_backup_qr_gate(s: &mut State) {
     s.backup.stage = BackupStage::Qr;
 }
 
+/// The options page while the system gate's prompt is up.
+pub(crate) fn scene_backup_gate(s: &mut State) {
+    scene_backup_options(s);
+    s.backup.pending = Some(BackupStage::File);
+}
+
+/// The options page after the system gate was refused: nothing opens.
+pub(crate) fn scene_backup_gate_denied(s: &mut State) {
+    scene_backup_options(s);
+    s.backup.error = Some("backup.gate_denied");
+}
+
 pub(crate) fn scene_backup_qr(s: &mut State) {
     scene_backup_qr_gate(s);
     s.backup.secret = Some(Zeroizing::new(SCENE_BACKUP_KEY.to_string()));
