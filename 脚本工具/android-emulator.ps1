@@ -314,11 +314,6 @@ if ($buildOnly -or $abi -ne 'x86_64') {
         $serial = Wait-ForBoot $emuProc
         & $adb -s $serial shell wm dismiss-keyguard 2>$null | Out-Null
         & $adb -s $serial shell input keyevent 82 2>$null | Out-Null
-        if ($screenPin) {
-            & $adb -s $serial shell locksettings set-pin $screenPin 2>$null | Out-Null
-            if ($LASTEXITCODE -eq 0) { Say "screen lock PIN set to $screenPin" }
-            else { Write-Host 'could not set the screen lock PIN; set one in Settings' -ForegroundColor Yellow }
-        }
         Say "emulator ready: $serial"
     }
 }
@@ -326,11 +321,25 @@ if ($buildOnly -or $abi -ne 'x86_64') {
 if ($serial) {
     $env:ANDROID_SERIAL = $serial
     Say "target device: $serial"
+    # The app's launch lock needs a system credential; a fresh AVD has none, so -Pin is the
+    # one-flag way to make the installed app usable. Reused devices keep whatever they had.
+    if ($screenPin -and $serial -notlike 'emulator-*') {
+        Write-Host '-Pin only applies to an emulator; leaving this device screen lock alone' -ForegroundColor Yellow
+    } elseif ($screenPin) {
+        & $adb -s $serial shell locksettings set-pin $screenPin 2>$null | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            # The AVD already has a PIN: a repeat run with the same value is a no-op once the
+            # old one is named. A different PIN is left alone rather than overwritten.
+            & $adb -s $serial shell locksettings set-pin --old $screenPin $screenPin 2>$null | Out-Null
+        }
+        if ($LASTEXITCODE -eq 0) { Say "screen lock PIN set to $screenPin" }
+        else { Write-Host 'could not set the screen lock PIN (the device may use another one); set it in Settings' -ForegroundColor Yellow }
+    }
 }
 
 if ($noBuild) {
     $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repoRoot 'target' }
-    $apk = Join-Path $targetDir "android\polygon-wallet\x86_64\polygon-wallet-x86_64.apk"
+    $apk = Join-Path $targetDir "android\polygon-wallet\$abi\polygon-wallet-$abi.apk"
     if (-not (Test-Path -LiteralPath $apk)) { Die "no APK at $apk - run once without -NoBuild" }
     $manifest = Get-Content -LiteralPath (Join-Path $repoRoot 'android\AndroidManifest.xml') -Raw
     if ($manifest -notmatch 'package="([^"]+)"') { Die 'could not read the app id from android\AndroidManifest.xml' }
