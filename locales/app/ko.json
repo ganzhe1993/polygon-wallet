@@ -235,6 +235,7 @@
   "send.phase_auth": "시스템 잠금 해제",
   "send.phase_broadcast": "Polygon에 브로드캐스트 중",
   "send.phase_sign": "서명 중",
+  "send.presence_reason": "이 전송을 확인하세요",
   "send.reverted": "Polygon에서 되돌려짐",
   "send.review": "검토",
   "send.scan": "주소 QR 스캔",

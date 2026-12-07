@@ -1,10 +1,8 @@
-//! The fallback for a target with no wired system lock (today: Android).
+//! The fallback for a target with no wired system lock (web, embedded views, Android builds
+//! where the framework never reports a prompt through `Tx::request_user_presence`).
 //!
-//! Upstream Rune now exposes `Tx::request_user_presence` (Android `BiometricPrompt`, API 26+), but
-//! it answers through a callback while `SystemGate::unlock` is a blocking worker call. Until the
-//! lock path can land that answer asynchronously in `tick`, this reports `Unsupported` and the
-//! lock screen asks for the app password. Do not add a custom `RuneActivity` subclass or a JNI
-//! bridge for it; the framework API is the path.
+//! Android itself uses `src/gate/android.rs` and the framework's asynchronous prompt;
+//! this gate is only the fail-safe that lets the lock screen ask for the app password.
 
 use super::{GateError, GateStatus, SystemGate};
 

@@ -235,6 +235,7 @@
   "send.phase_auth": "系統解鎖",
   "send.phase_broadcast": "正在廣播到 Polygon",
   "send.phase_sign": "正在簽章",
+  "send.presence_reason": "確認這筆轉帳",
   "send.reverted": "已在 Polygon 上回滾",
   "send.review": "核對",
   "send.scan": "掃描地址 QR 碼",

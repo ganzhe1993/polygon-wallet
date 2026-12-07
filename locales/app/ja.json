@@ -235,6 +235,7 @@
   "send.phase_auth": "システムのロック解除",
   "send.phase_broadcast": "Polygon にブロードキャスト中",
   "send.phase_sign": "署名中",
+  "send.presence_reason": "この送金を確認してください",
   "send.reverted": "Polygon で取り消し",
   "send.review": "確認",
   "send.scan": "アドレスQRをスキャン",

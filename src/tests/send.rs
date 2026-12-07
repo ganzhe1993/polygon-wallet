@@ -173,6 +173,45 @@ fn a_send_asks_the_system_gate_before_it_signs() {
 }
 
 #[test]
+fn an_asynchronous_system_prompt_authorizes_the_send() {
+    let _locale = i18n::test_guard();
+    let mut state = State::with_fixtures();
+    state.open_wallet(0);
+    let address = state.wallet().unwrap().address.clone();
+    install_key(&mut state, &address, {
+        let mut key = [0u8; 32];
+        key[31] = 9;
+        key
+    });
+    state.chain = std::sync::Arc::new(crate::chain::FakeChain {
+        snapshot: crate::chain::Snapshot {
+            balances: [1_000_000_000_000_000_000, 0, 2_000_000_000],
+            nonce: 0,
+            fees: crate::chain::Fees {
+                base_fee: 30_000_000_000,
+                priority_fee: 30_000_000_000,
+                gas_price: 30_000_000_000,
+            },
+        },
+        ..Default::default()
+    });
+    state.gate = std::sync::Arc::new(crate::gate::FakeGate::with_ui_presence());
+    scene_send_review(&mut state);
+    let mut rt = rt(state);
+    tap(&mut rt, "send/sign");
+    assert_eq!(rt.state.send.stage, SendStage::Signing);
+    assert_eq!(rt.state.send.phase, SignPhase::Authorizing);
+    assert!(
+        rt.user_presence().is_some(),
+        "the send asks the OS before it opens the key"
+    );
+    rt.resolve_user_presence(Ok(())).unwrap();
+    wait_send(&mut rt);
+    assert_eq!(rt.state.send.stage, SendStage::Sent);
+    assert!(rt.state.send.hash.starts_with("0x"));
+}
+
+#[test]
 fn a_target_without_a_system_gate_still_signs() {
     let _locale = i18n::test_guard();
     let mut state = funded_review(17);

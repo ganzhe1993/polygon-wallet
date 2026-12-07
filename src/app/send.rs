@@ -27,6 +27,10 @@ pub struct SendForm {
     /// `None` while the broadcast is waiting for its first receipt; `Some(true)` after a
     /// successful receipt and `Some(false)` when Polygon reverted it.
     pub confirmed: Option<bool>,
+    /// The asynchronous system prompt (Android) is open for this send.
+    pub prompt_open: bool,
+    /// The send needs an asynchronous prompt; `tick` issues it once, from the frame's Tx.
+    pub prompt_wanted: bool,
 }
 
 impl Default for SendForm {
@@ -39,6 +43,8 @@ impl Default for SendForm {
             phase: SignPhase::Signing,
             hash: String::new(),
             confirmed: None,
+            prompt_open: false,
+            prompt_wanted: false,
         }
     }
 }
@@ -72,6 +78,9 @@ struct SendJob {
     amount: u128,
     /// Used when `eth_estimateGas` cannot answer; the worker prefers the chain's estimate.
     fallback_gas: u64,
+    /// Whether the worker must open the system gate itself. Android's prompt was already shown
+    /// by the UI callback path, so it is false there; every blocking platform passes true.
+    authorize: bool,
 }
 
 impl State {
@@ -156,9 +165,35 @@ impl State {
     /// The one signing path: ask the system gate who is present, fetch a fresh nonce and fee,
     /// open the key from the vault, sign, then broadcast. The worker owns the key operation for
     /// as short a time as possible and reports progress through `SendEvent`; `tick` applies it.
-    /// The launch lock ran once at startup, so `run_send` asks the same gate again: this is the
-    /// action that spends the funds, and a session left open must not be enough to send.
-    pub fn confirm_send(&mut self, _clock: f64) {
+    /// The launch lock ran once at startup, so this asks the same gate again: it is the action
+    /// that spends the funds, and a session left open must not be enough to send.
+    ///
+    /// Platforms whose prompt is owned by the activity (Android) cannot answer from a worker;
+    /// they show it from `drain_send` and start the worker from the answer instead.
+    pub fn confirm_send(&mut self, clock: f64) {
+        if self.gate.requests_from_ui() {
+            if self.send.stage != SendStage::Review
+                || self.send.prompt_open
+                || self.send.prompt_wanted
+            {
+                return;
+            }
+            if self.wallet().is_none() || self.vault.is_none() || self.remote.is_none() {
+                self.send.stage = SendStage::Failed(SendFailure::Signing);
+                return;
+            }
+            self.send.stage = SendStage::Signing;
+            self.send.phase = SignPhase::Authorizing;
+            self.send.confirmed = None;
+            self.send.prompt_wanted = true;
+            return;
+        }
+        self.start_send(clock, true);
+    }
+
+    /// Starts the signing/broadcast worker. `authorize` tells it whether it must ask the
+    /// system gate itself or whether the UI prompt already did.
+    fn start_send(&mut self, _clock: f64, authorize: bool) {
         let Some(wallet) = self.wallet() else { return };
         let from = wallet.address.clone();
         let to = self.send.to.text.trim().to_string();
@@ -180,15 +215,29 @@ impl State {
             asset,
             amount,
             fallback_gas,
+            authorize,
         };
         let (sender, receiver) = channel();
         std::thread::spawn(move || run_send(job, sender));
         self.send_task = Some(receiver);
         self.send.stage = SendStage::Signing;
-        // The worker reports `Signing` once the gate has answered, so this first step can only
+        // The worker reports Signing once the gate has answered, so this first step can only
         // claim the system prompt it is about to raise.
         self.send.phase = SignPhase::Authorizing;
         self.send.confirmed = None;
+    }
+
+    /// Applies the asynchronous prompt's answer. A request that arrives after the form moved on
+    /// is ignored, so a cancel during navigation cannot turn a fresh form into a failure.
+    pub(super) fn apply_send_presence(&mut self, result: rune::UserPresenceResult, clock: f64) {
+        self.send.prompt_open = false;
+        if self.send.stage != SendStage::Signing {
+            return;
+        }
+        match result {
+            Ok(()) => self.start_send(clock, false),
+            Err(_) => self.send.stage = SendStage::Failed(SendFailure::Auth),
+        }
     }
 
     /// Leaves the sent or failed screen for the wallet home and refreshes it. The form is
@@ -370,6 +419,19 @@ impl State {
 impl State {
     pub(super) fn drain_send(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
         let mut changed = false;
+
+        // The asynchronous prompt (Android) is issued from here: the frame's Tx is the only
+        // route to the activity that owns it.
+        if self.send.prompt_wanted && !self.send.prompt_open {
+            self.send.prompt_wanted = false;
+            self.send.prompt_open = true;
+            let reason = crate::i18n::t("send.presence_reason").to_string();
+            tx.request_user_presence(
+                rune::UserPresenceOptions::new(reason),
+                |state: &mut State, result, tx| state.apply_send_presence(result, tx.clock()),
+            );
+            changed = true;
+        }
 
         // Send worker: drain every queued event, then keep waking while it is still signing.
         let (events, connected) = drain_all(&mut self.send_task);

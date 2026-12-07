@@ -235,6 +235,7 @@
   "send.phase_auth": "सिस्टम अनलॉक",
   "send.phase_broadcast": "Polygon पर ब्रॉडकास्ट हो रहा है",
   "send.phase_sign": "हस्ताक्षर हो रहे हैं",
+  "send.presence_reason": "इस ट्रांसफ़र की पुष्टि करें",
   "send.reverted": "Polygon पर वापस लिया गया",
   "send.review": "जाँचें",
   "send.scan": "पते का QR स्कैन करें",

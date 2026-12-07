@@ -61,6 +61,10 @@ impl SystemGate for AppleGate {
         "lock.method_apple"
     }
 
+    fn can_open_setup(&self) -> bool {
+        true
+    }
+
     fn open_setup(&self) -> bool {
         std::process::Command::new("open")
             .arg("x-apple.systempreferences:com.apple.Touch-ID-Settings.extension")

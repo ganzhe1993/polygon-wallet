@@ -7,6 +7,7 @@ pub(crate) use zeroize::Zeroizing;
 
 mod testkit;
 mod layout;
+mod lock;
 mod list;
 mod home;
 mod create;

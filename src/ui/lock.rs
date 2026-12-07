@@ -62,18 +62,20 @@ pub fn lock(s: &State, t: &AppTheme) -> El {
                 t,
                 i18n::tf("lock.setup_body", &[("method", &method)]),
             ));
-            items.push(ui::footer([
-                ui::primary(
+            let mut actions = Vec::new();
+            if s.gate.can_open_setup() {
+                actions.push(ui::primary(
                     t,
                     t!("lock.open_settings"),
                     "lock/settings",
                     true,
                     |s: &mut State| s.open_gate_settings(),
-                ),
-                ui::secondary(t, t!("lock.retry"), "lock/retry", |s: &mut State| {
-                    s.retry_unlock()
-                }),
-            ]));
+                ));
+            }
+            actions.push(ui::secondary(t, t!("lock.retry"), "lock/retry", |s: &mut State| {
+                s.retry_unlock()
+            }));
+            items.push(ui::footer(actions));
             // No password bypass here: NeedsSetup means the OS has the method but the user has
             // not turned it on. Only a platform with no callable method falls back to the typed
             // app password, on the Unsupported branch below.

@@ -9,23 +9,26 @@ use super::SendJob;
 pub(super) fn run_send(job: SendJob, sender: std::sync::mpsc::Sender<SendEvent>) {
     // The launch lock can be hours old and the vault stays open for the session, so a transfer
     // asks the operating system again before it touches the key. The prompt blocks this worker
-    // (Windows Hello and Touch ID both do); the screen shows `Authorizing` until it answers.
-    // A target with no callable system gate was already gated by the app password at launch, so
-    // it proceeds here rather than inventing a prompt it cannot show.
-    match job.gate.status() {
-        gate::GateStatus::Ready => {
-            if job.gate.unlock().is_err() {
+    // (Windows Hello and Touch ID both do); the screen shows Authorizing until it answers.
+    // Android's prompt is owned by the activity, so the UI already showed it and the job arrives
+    // with authorize = false. A target with no callable system gate was gated by the app
+    // password at launch and proceeds here rather than inventing a prompt it cannot show.
+    if job.authorize {
+        match job.gate.status() {
+            gate::GateStatus::Ready => {
+                if job.gate.unlock().is_err() {
+                    let _ = sender.send(SendEvent::Failed(SendFailure::Auth));
+                    return;
+                }
+            }
+            // An enrolled method that will not run (removed mid-session, device busy beyond a
+            // retry) is not a reason to sign without it: fail closed and let the user retry.
+            gate::GateStatus::NeedsSetup => {
                 let _ = sender.send(SendEvent::Failed(SendFailure::Auth));
                 return;
             }
+            gate::GateStatus::Unsupported => {}
         }
-        // An enrolled method that will not run (removed mid-session, device busy beyond a retry)
-        // is not a reason to sign without it: fail closed and let the user retry.
-        gate::GateStatus::NeedsSetup => {
-            let _ = sender.send(SendEvent::Failed(SendFailure::Auth));
-            return;
-        }
-        gate::GateStatus::Unsupported => {}
     }
     let _ = sender.send(SendEvent::Phase(SignPhase::Signing));
 

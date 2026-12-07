@@ -10,6 +10,9 @@
 
     <!-- Polygon JSON-RPC and the Blockscout explorer are the only network calls. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The launch lock and the send authorization use Tx::request_user_presence, which asks
+         BiometricPrompt (or the device credential on API 26-27) for user presence. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <application
         android:label="Polygon Wallet"

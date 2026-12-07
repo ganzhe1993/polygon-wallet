@@ -25,6 +25,10 @@ pub struct LockState {
     /// Whether the vault already holds an app password. Read once at launch so the view stays
     /// pure; updated only by the setup path (which unlocks before it runs).
     pub has_password: bool,
+    /// The asynchronous UI prompt (Android) has been requested and has not answered yet.
+    pub prompt_open: bool,
+    /// The lock needs an asynchronous request; tick issues it once, from the frame's Tx.
+    pub prompt_wanted: bool,
 }
 
 impl Default for LockState {
@@ -34,6 +38,8 @@ impl Default for LockState {
             password: TextEdit::new(""),
             error: None,
             has_password: false,
+            prompt_open: false,
+            prompt_wanted: false,
         }
     }
 }
@@ -60,19 +66,57 @@ impl State {
         if !self.live() || !self.locked() {
             return;
         }
-        self.lock.stage = LockStage::Checking;
-        self.lock.error = None;
-        self.spawn_gate();
-    }
-
-    /// Asks again after a cancel or a failed attempt. Does nothing while a prompt is in flight.
-    pub fn retry_unlock(&mut self) {
-        if self.lock_task.is_some() {
+        if self.lock_task.is_some() || self.lock.prompt_open || self.lock.prompt_wanted {
             return;
         }
         self.lock.stage = LockStage::Checking;
         self.lock.error = None;
-        self.spawn_gate();
+        self.start_gate();
+    }
+
+    /// Asks again after a cancel or a failed attempt. Does nothing while a prompt is in flight.
+    pub fn retry_unlock(&mut self) {
+        if self.lock_task.is_some() || self.lock.prompt_open || self.lock.prompt_wanted {
+            return;
+        }
+        self.lock.stage = LockStage::Checking;
+        self.lock.error = None;
+        self.start_gate();
+    }
+
+    /// Picks the platform's shape: a blocking worker, or an asynchronous UI prompt that
+    /// drain_lock requests from the frame's Tx.
+    fn start_gate(&mut self) {
+        if self.gate.requests_from_ui() {
+            self.lock.prompt_wanted = true;
+        } else {
+            self.spawn_gate();
+        }
+    }
+
+    /// Applies the asynchronous prompt's answer. Android owns the prompt, so nothing here can
+    /// block; the callback runs as an action on a later frame.
+    pub fn apply_user_presence(&mut self, result: rune::UserPresenceResult) {
+        self.lock.prompt_open = false;
+        match result {
+            Ok(()) => self.finish_unlock(),
+            // The capability exists but this device has no fingerprint or screen lock.
+            Err(rune::UserPresenceError::NotEnrolled) => {
+                self.lock.stage = LockStage::NeedsSetup;
+                self.lock.error = None;
+            }
+            // Old API level, no hardware, or a host that cannot show the prompt: the app
+            // password remains the only route in.
+            Err(rune::UserPresenceError::Unavailable) => {
+                self.lock.stage = LockStage::Unsupported;
+                self.lock.error = None;
+            }
+            // Cancelled, locked out or the OS refused: stay on the lock and offer Retry.
+            Err(_) => {
+                self.lock.stage = LockStage::Denied;
+                self.lock.error = Some("lock.denied");
+            }
+        }
     }
 
     /// Runs `status` + `unlock` off the UI thread; `tick` applies the answer.
@@ -167,6 +211,19 @@ impl State {
 impl State {
     pub(super) fn drain_lock(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
         let mut changed = false;
+
+        // The asynchronous prompt (Android) is issued from here because the frame's Tx is the
+        // only way to reach the activity that owns it.
+        if self.lock.prompt_wanted && !self.lock.prompt_open {
+            self.lock.prompt_wanted = false;
+            self.lock.prompt_open = true;
+            let reason = crate::i18n::t("lock.hello_prompt").to_string();
+            tx.request_user_presence(
+                rune::UserPresenceOptions::new(reason),
+                |state: &mut State, result, _tx| state.apply_user_presence(result),
+            );
+            changed = true;
+        }
 
         // The launch lock: one answer from the gate worker. While it runs, poll keeps waking so
         // the answer lands even when nothing else is animating.

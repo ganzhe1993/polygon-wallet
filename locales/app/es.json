@@ -235,6 +235,7 @@
   "send.phase_auth": "Desbloqueo del sistema",
   "send.phase_broadcast": "Transmitiendo a Polygon",
   "send.phase_sign": "Firmando",
+  "send.presence_reason": "Confirma esta transferencia",
   "send.reverted": "Revertida en Polygon",
   "send.review": "Revisar",
   "send.scan": "Escanear QR de dirección",

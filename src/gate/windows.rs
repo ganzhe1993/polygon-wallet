@@ -71,6 +71,10 @@ impl SystemGate for WindowsGate {
         "lock.method_windows"
     }
 
+    fn can_open_setup(&self) -> bool {
+        true
+    }
+
     fn open_setup(&self) -> bool {
         std::process::Command::new("cmd")
             .args(["/C", "start", "", "ms-settings:signinoptions"])

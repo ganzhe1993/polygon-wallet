@@ -293,22 +293,21 @@ right.
   no downgrade switch. Never add a multisig mode or a "confirm on another device" step to this
   app; a user who needs that uses a dedicated multisig wallet instead.
 - **The launch lock comes before every screen.** A normal launch opens on `LockState::Checking`
-  and `on_ready` calls `State::begin_unlock`; the platform `SystemGate` runs on a worker, and no
-  screen — not even setup — is drawn while `lock.stage != Unlocked`. Windows uses Windows Hello
-  through `UserConsentVerifier`; Apple uses `LAContext` `DeviceOwnerAuthentication` (biometrics or
-  the device passcode); Linux tries `fprintd-verify` and then `pkexec`, which is polkit's
-  administrator/password prompt, not a fingerprint; Android still reports `Unsupported` in this
-  build and the lock falls back to the typed app password. A `NeedsSetup` status blocks until the
-  user turns the method on; only `Unsupported` offers the password path. The gate is a presence
-  check, not a key binding, and it stops a person at an unlocked desktop, not code running as the
-  user. The app-password fallback verifies against the vault copy; it never calls the cloud.
-  Upstream issue #4093 is fixed at `a6a4541`: `Tx::request_user_presence(options, on_answer)` now
-  reaches Android's `BiometricPrompt` (API 26+; `UserPresenceError::Unavailable` on desktop, iOS
-  and web), so the host is no longer the blocker. `SystemGate::unlock` is a blocking worker call
-  while the framework API answers through a callback, so `src/gate/unsupported.rs` stays until
-  the lock lands that answer asynchronously (request from a handler, resolve in `tick`, plus
-  `USE_BIOMETRIC` in the Android manifest); do not add a custom `RuneActivity` subclass or a
-  second JNI bridge for it.
+  and `on_ready` calls `State::begin_unlock`; no screen — not even setup — is drawn while
+  `lock.stage != Unlocked`. Windows uses Windows Hello through `UserConsentVerifier`; Apple uses
+  `LAContext` `DeviceOwnerAuthentication` (biometrics or the device passcode); Linux tries
+  `fprintd-verify` and then `pkexec`, which is polkit's administrator/password prompt, not a
+  fingerprint. Those three are blocking calls on a worker thread. Android's prompt is owned by
+  the activity, so `src/gate/android.rs` reports `requests_from_ui`; `LockState` asks through
+  `Tx::request_user_presence` from `tick` (the frame's `Tx` is the only route to the activity)
+  and applies the answer in `apply_user_presence`. That prompt is `BiometricPrompt` with device
+  credential fallback on API 28+, `KeyguardManager` on 26–27, and the manifest carries
+  `USE_BIOMETRIC`. A `NeedsSetup` status blocks until the user turns the method on; only
+  `Unsupported` — no API level, no enrolled method, or a host that cannot show the prompt —
+  offers the password path. The gate is a presence check, not a key binding, and it stops a
+  person at an unlocked desktop, not code running as the user. The app-password fallback
+  verifies against the vault copy; it never calls the cloud. The framework API is #4093, landed
+  in `988990a`; do not add a custom `RuneActivity` subclass or a second JNI bridge for it.
 - **One wallet password, one sealed row per wallet.** The password derives an Argon2id key that
   seals a random master; the master seals every wallet's key and its profile. The two secrets —
   password and API token — reach `keystore::Vault` (the system vault, or Android Keystore
@@ -403,8 +402,11 @@ right.
   applies the result. The sign button disappears the moment signing starts. A transfer asks the
   platform `SystemGate` again before it opens the key — the launch lock can be hours old and an
   unlocked window alone must not spend — so `SignPhase::Authorizing` comes first, and a refusal
-  is `SendFailure::Auth` with nothing signed. A target whose gate is `Unsupported` (Android
-  today) was already gated by the app password at launch and proceeds without inventing a prompt.
+  is `SendFailure::Auth` with nothing signed. A gate whose prompt is owned by the activity
+  (Android, `requests_from_ui`) shows it from `drain_send` *before* the worker starts, and the
+  worker then signs without asking again (`SendJob::authorize` is false). A target whose gate is
+  `Unsupported` was already gated by the app password at launch and proceeds without inventing
+  a prompt.
   Never render "signed", "broadcast", "sent" or "confirmed" before the chain says so:
   `SendStage::Sent` carries the real broadcast hash, and
   the confirmation line reflects the receipt (`None` = waiting, `Some(true)` = confirmed,
@@ -704,11 +706,13 @@ a single rev only if it still matches that tree.
   for the administrator password; `fprintd-verify` is the fingerprint path and is tried first.
   (`src/gate/linux.rs`)
 - **Android user presence is a callback, not a blocking call.** `Tx::request_user_presence(
-  UserPresenceOptions, on_answer)` delivers `UserPresenceResult` later (Android
-  `BiometricPrompt` on API 26+, `UserPresenceError::Unavailable` on desktop, iOS and web), and a
-  headless test drives it through `Runtime::resolve_user_presence`. The app's gate is a worker
-  thread, so Android stays on `Unsupported` until that path can land an async answer; upstream
-  #4093 is fixed at `a6a4541`. (`crates/rune/src/user_presence.rs`, `src/gate/unsupported.rs`)
+  UserPresenceOptions, on_answer)` delivers `UserPresenceResult` later (`BiometricPrompt` with
+  device credential on API 28+, `KeyguardManager` on 26–27, `UserPresenceError::Unavailable` on
+  desktop, iOS and web), and a headless test drives it through `Runtime::resolve_user_presence`.
+  The app cannot call it from a worker, so the lock and the send flow request it from `tick`
+  (the frame's `Tx`) and apply the answer in `apply_user_presence` / `apply_send_presence`;
+  the worker never opens a second prompt on that target. Landed in `988990a` (#4093).
+  (`crates/rune/src/user_presence.rs`, `src/gate/android.rs`)
 - **`LAContext.evaluatePolicy` answers on a private queue.** Keep the context alive, send the
   reply through a channel, and block the worker with a timeout. `DeviceOwnerAuthentication`
   includes the device passcode, so a disabled-biometrics device still has a system gate.
