@@ -118,33 +118,6 @@ where
         .child(text(label).font(LABEL).color(t.text))
 }
 
-/// The compact brand action when it is only a glyph: a square button for a row whose text already
-/// names the action. The glyph is decorative; `label` is what a reader announces.
-pub fn primary_icon<F>(t: &AppTheme, label: impl Into<String>, key: &str, glyph: El, on: F) -> El
-where
-    F: Fn(&mut State) + 'static,
-{
-    let brand = crate::theme::brand_gradient(t.dark);
-    row()
-        .key(key)
-        .role("button")
-        .label(label.into())
-        .focusable(true)
-        .size(30.0, 30.0)
-        .radius(10.0)
-        .center()
-        .fill(brand[0])
-        .linear_gradient(2.35, [(0.0, brand[0]), (1.0, brand[1])])
-        .border(1.0, t.on_brand.alpha(0.16))
-        .shadow(5.0, 14.0, t.brand.alpha(if t.dark { 0.30 } else { 0.20 }))
-        .hover_brightness(if t.dark { 1.08 } else { 0.96 })
-        .press_brightness(0.92)
-        .press_scale(0.94)
-        .motion(motion::SNAPPY)
-        .on_press(on)
-        .child(glyph)
-}
-
 /// [`secondary`] in the danger colour, for the action a confirmation exists to guard.
 /// `enabled` is how a confirmation that needs an answer says so: a disabled button keeps its
 /// place and its label, takes no press and reads faint, rather than disappearing mid-dialog.
