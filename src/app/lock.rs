@@ -57,7 +57,7 @@ impl State {
     /// The first thing a normal launch does, from `on_ready`: ask the platform gate. A scene and
     /// the test build skip it; the lock screen's Retry uses `retry_unlock`.
     pub fn begin_unlock(&mut self) {
-        if self.is_scene || !self.locked() {
+        if !self.live() || !self.locked() {
             return;
         }
         self.lock.stage = LockStage::Checking;

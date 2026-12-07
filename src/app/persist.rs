@@ -93,7 +93,7 @@ impl State {
     /// Writes one wallet's profile now and reports the cloud result, for the actions whose toast
     /// says whether the record was saved.
     pub(super) fn save_wallet_now(&mut self, address: &str) -> Result<(), KeyError> {
-        if self.is_scene {
+        if !self.live() {
             return Ok(());
         }
         let Some(wallet) = self.wallet_named(address) else {
@@ -116,7 +116,7 @@ impl State {
     /// Queues one wallet's profile without a frame waiting on Cloudflare. A refresh or a
     /// just-sent transfer lands here, so the next launch shows the last known activity.
     pub(super) fn save_wallet_soon(&mut self, address: &str) {
-        if self.is_scene {
+        if !self.live() {
             return;
         }
         let Some(wallet) = self.wallet_named(address) else {
@@ -137,7 +137,7 @@ impl State {
     /// Deletes one row in the cloud and reports the result. A failed delete keeps the wallet on
     /// screen, because dropping it would orphan a key the user believes is gone.
     pub(super) fn delete_wallet_now(&mut self, address: &str) -> Result<(), KeyError> {
-        if self.is_scene {
+        if !self.live() {
             return Ok(());
         }
         let Some(tx) = self.persist_channel() else {

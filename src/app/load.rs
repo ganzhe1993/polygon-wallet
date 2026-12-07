@@ -68,7 +68,7 @@ impl State {
     /// Starts the first read on the frame after launch. A scene never reaches this: headless
     /// runs skip `on_ready`, and every scene sets its own wallet list.
     pub fn after_ready(&mut self) {
-        if self.ready && !self.is_scene {
+        if self.ready && self.live() {
             self.load_wallets();
         }
     }

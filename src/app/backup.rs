@@ -1,5 +1,5 @@
 use super::{
-    PathBuf, TryRecvError, channel, Zeroizing, keys, KeyError, keystore, Screen, State,
+    drain_all, PathBuf, channel, Zeroizing, keys, KeyError, keystore, Screen, State,
     cloud_failure,
 };
 use crate::backup;
@@ -297,25 +297,12 @@ impl State {
         let mut changed = false;
 
         // Backup worker: one reveal or one encrypted file write at a time.
-        let mut backup_events = Vec::new();
-        let mut backup_connected = true;
-        if let Some(receiver) = &self.backup_task {
-            loop {
-                match receiver.try_recv() {
-                    Ok(event) => backup_events.push(event),
-                    Err(TryRecvError::Empty) => break,
-                    Err(TryRecvError::Disconnected) => {
-                        backup_connected = false;
-                        break;
-                    }
-                }
-            }
-        }
-        let had_event = !backup_events.is_empty();
-        for event in backup_events {
+        let (events, connected) = drain_all(&mut self.backup_task);
+        let had_event = !events.is_empty();
+        for event in events {
             changed |= self.apply_backup_event(event);
         }
-        if !backup_connected {
+        if !connected {
             // The sender dropping after its last message is normal; only a channel that closed
             // with no answer at all is a failed worker.
             self.backup_task = None;

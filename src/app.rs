@@ -235,6 +235,25 @@ impl Default for State {
 
 /// The worker half of a send: fresh nonce/fees, vault signature, broadcast, then a bounded
 /// receipt poll. Nothing here touches `State`; every step is reported as an event.
+/// Drains every message a worker has queued into its channel.
+///
+/// Answers the messages and whether the sender is still connected. A one-shot worker that sent
+/// its last answer and then exited reports `false` here too; the caller decides whether that
+/// means failure (nothing arrived) or simply that the job is done.
+pub(super) fn drain_all<T>(slot: &mut Option<Receiver<T>>) -> (Vec<T>, bool) {
+    let mut messages = Vec::new();
+    let Some(receiver) = slot else {
+        return (messages, true);
+    };
+    loop {
+        match receiver.try_recv() {
+            Ok(message) => messages.push(message),
+            Err(TryRecvError::Empty) => return (messages, true),
+            Err(TryRecvError::Disconnected) => return (messages, false),
+        }
+    }
+}
+
 /// One mapping from a key-layer failure to the sentence a screen shows.
 fn cloud_failure(error: KeyError) -> &'static str {
     match error {
@@ -346,6 +365,12 @@ impl State {
             is_scene: false,
             restoring_maximize: false,
         }
+    }
+
+    /// Whether this state belongs to a live window rather than a headless scene fixture. A scene
+    /// draws placeholders, so it must never write a profile, the cloud or the clock.
+    pub(super) fn live(&self) -> bool {
+        !self.is_scene
     }
 
     pub fn wallet(&self) -> Option<&Wallet> {

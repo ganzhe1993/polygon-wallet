@@ -90,7 +90,7 @@ impl State {
     /// Remembers the current language and bar layout. Tiny and user-initiated, so it rides the
     /// same ordered writer as the public records instead of touching the disk in a frame.
     pub fn persist_prefs(&mut self) {
-        if self.is_scene {
+        if !self.live() {
             return;
         }
         let prefs = crate::prefs::Prefs {

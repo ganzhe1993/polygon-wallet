@@ -44,7 +44,7 @@ impl State {
         // A scene is a fixture: it starts from a fixed instant and must not age while it is
         // drawn, or the same snapshot would print a different relative time (and tx detail
         // date) on every run. Live windows keep following the wall clock.
-        let now = if self.is_scene { self.now } else { now_ms() };
+        let now = if self.live() { now_ms() } else { self.now };
         if now - self.now >= 1_000 {
             self.now = now;
             true

@@ -1,5 +1,5 @@
 use super::{
-    Arc, Receiver, TryRecvError, channel, Duration, TextEdit, Chain, gate, Vault, model,
+    drain_all, Arc, Receiver, channel, Duration, TextEdit, Chain, gate, Vault, model,
     Asset, SendFailure, SignPhase, Transfer, Remote, NATIVE_GAS, TOKEN_GAS, Screen, State,
     now_ms,
 };
@@ -253,7 +253,7 @@ impl State {
     /// is real, so this only reads; it never re-signs or re-broadcasts.
     pub fn check_receipt(&mut self) {
         // A scene draws a placeholder hash; it must not reach for the network.
-        if self.is_scene
+        if !self.live()
             || self.send.stage != SendStage::Sent
             || self.send.confirmed.is_some()
             || self.send.hash.is_empty()
@@ -372,24 +372,11 @@ impl State {
         let mut changed = false;
 
         // Send worker: drain every queued event, then keep waking while it is still signing.
-        let mut events = Vec::new();
-        let mut send_connected = true;
-        if let Some(receiver) = &self.send_task {
-            loop {
-                match receiver.try_recv() {
-                    Ok(event) => events.push(event),
-                    Err(TryRecvError::Empty) => break,
-                    Err(TryRecvError::Disconnected) => {
-                        send_connected = false;
-                        break;
-                    }
-                }
-            }
-        }
+        let (events, connected) = drain_all(&mut self.send_task);
         for event in events {
             changed |= self.apply_send_event(event);
         }
-        if !send_connected {
+        if !connected {
             self.send_task = None;
         }
         if self.send_task.is_some() && self.send.stage == SendStage::Signing {

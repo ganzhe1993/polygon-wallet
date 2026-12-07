@@ -51,7 +51,7 @@ impl State {
         // The dialog is a snapshot, so a pending row has to ask the chain when it is opened.
         // Otherwise the status could only change on some later refresh, long after the funds
         // actually moved.
-        if transfer.confirmed.is_none() && !self.is_scene {
+        if transfer.confirmed.is_none() && self.live() {
             self.start_receipt_check(&transfer.hash);
         }
         self.tx_detail = Some(transfer);
