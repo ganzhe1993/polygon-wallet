@@ -251,8 +251,10 @@ fn cloud_failure(error: KeyError) -> &'static str {
 
 impl State {
     /// A neutral address for the test doubles, never a real account.
+    #[cfg(test)]
     pub const TEST_WALLET_ADDRESS: &'static str = "0x0000000000000000000000000000000000000001";
     /// A neutral recipient for the send tests, never a real account.
+    #[cfg(test)]
     pub const TEST_RECIPIENT: &'static str = "0x0000000000000000000000000000000000000002";
 
     #[cfg(test)]

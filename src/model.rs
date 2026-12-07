@@ -18,6 +18,10 @@ pub use text::{is_address, now_ms, relative_time, scan_address, short_address};
 pub use wallet::{Transfer, Wallet};
 
 pub const APP_VERSION: &str = "0.2.0";
+
+/// The D1 database this build creates and reads. Discovery is by this name, so a database
+/// created by hand with the same name is the same one.
+pub const DATABASE_NAME: &str = "polygon-wallet";
 /// Logical viewport of the desktop window, and the width of the wallet column everywhere.
 pub const PHONE_W: f32 = 390.0;
 pub const PHONE_H: f32 = 844.0;

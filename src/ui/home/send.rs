@@ -248,11 +248,7 @@ pub fn send(s: &State, t: &AppTheme) -> El {
                 t!("send.back_home"),
                 "send/home",
                 true,
-                |s: &mut State| {
-                    s.clear_send_form();
-                    s.screen = crate::app::Screen::Home;
-                    s.start_refresh();
-                },
+                |s: &mut State| s.finish_send(),
             ));
             footer = Some(ui::footer(actions));
         }
@@ -291,14 +287,10 @@ pub fn send(s: &State, t: &AppTheme) -> El {
                     t!("common.retry"),
                     "send/retry",
                     true,
-                    |s: &mut State| {
-                        s.send.stage = SendStage::Review;
-                    },
+                    |s: &mut State| s.retry_send(),
                 ),
                 ui::secondary(t, t!("common.cancel"), "send/cancel", |s: &mut State| {
-                    s.clear_send_form();
-                    s.screen = crate::app::Screen::Home;
-                    s.start_refresh();
+                    s.finish_send()
                 }),
             ]));
         }

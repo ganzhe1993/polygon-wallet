@@ -7,7 +7,6 @@ use rune_kit::{Kit, SegmentedControl, Slider};
 use crate::app::{LayoutField, State};
 use crate::i18n::{self, NATIVE_NAMES};
 use crate::model;
-use crate::remote;
 use crate::t;
 use crate::theme::AppTheme;
 use crate::ui;
@@ -181,7 +180,7 @@ fn db_row(t: &AppTheme, key: &str, label: impl Into<String>, id: &str) -> El {
                 .gap(6.0)
                 .center_y()
                 .child(
-                    text(remote::DATABASE_NAME.to_string())
+                    text(model::DATABASE_NAME.to_string())
                         .font(ui::MONO)
                         .color(t.text),
                 )

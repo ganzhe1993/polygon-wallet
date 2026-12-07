@@ -26,9 +26,7 @@ pub use d1::{account_for, discover, open};
 #[cfg(test)]
 pub use memory::memory;
 
-/// The database the app creates on first connect. Discovery is by this name, so a user who
-/// creates the database by hand gets the same one.
-pub const DATABASE_NAME: &str = "polygon-wallet";
+pub use crate::model::DATABASE_NAME;
 
 /// Why a cloud operation did not happen. Deliberately coarse: the screens need to know whether
 /// the token, the network or the database is at fault, not the HTTP status.

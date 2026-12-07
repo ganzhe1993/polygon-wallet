@@ -187,6 +187,19 @@ impl State {
         self.send.confirmed = None;
     }
 
+    /// Leaves the sent or failed screen for the wallet home and refreshes it. The form is
+    /// cleared first, so the next send starts from an empty compose screen.
+    pub fn finish_send(&mut self) {
+        self.clear_send_form();
+        self.screen = Screen::Home;
+        self.start_refresh();
+    }
+
+    /// Goes back to the review step after a failure that signed nothing.
+    pub fn retry_send(&mut self) {
+        self.send.stage = SendStage::Review;
+    }
+
     /// Whether a receipt check for the current send is already in flight, so the "Check status"
     /// action can stay quiet while it runs.
     pub fn send_checking(&self) -> bool {
