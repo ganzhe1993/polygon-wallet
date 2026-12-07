@@ -7,4 +7,6 @@ bin = "polygon-wallet"
 patch = [
     "src/view.rs",
     "src/ui/**/*.rs",
+    "src/app.rs",
+    "src/app/**/*.rs",
 ]

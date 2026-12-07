@@ -88,13 +88,22 @@ chrome insets. On Linux, `--size 844x390` is a landscape phone.
 ## Shape
 
 ```
-src/lib.rs       modules, AppSpec/start (window, scenes, poll), scene fixtures, Runtime tests
+src/lib.rs       composition root: modules, poll, AppSpec/start, SCENES registration
+src/scenes/      headless scene fixtures, one file per screen group (no key, network or clock)
+src/tests/       Runtime tests, one file per feature, with testkit.rs helpers
 src/main.rs      desktop entry point; calls the library's start()
 src/android_jni.rs  the one JNI module: hands the JavaVM + Application to ndk-context
 src/view.rs      fn view(s: &State, cx: &mut Cx<State>) -> El, plus the toast/sheet layers
-src/ui/mod.rs    shared chrome: screen, header, menu, card, input, notice, sheet, toast
-src/ui/*.rs      one file per screen group: list, create, home, scan, backup, settings, icons
-src/app.rs       the state machine: Screen/Menu, wizard steps, send stages, tick(clock, tx)
+src/ui/mod.rs    re-export layer: private kit/chrome modules, public screen modules
+src/ui/kit/      design system: typography, layout, controls, chips, qr, feedback, overlay, color
+src/ui/chrome.rs titlebar, header, bottom menu, screen/frame, swipe-back and the gate wrapper
+src/ui/home.rs   wallet-home module root: dashboard, balance, receive, activity, detail, send
+src/ui/home/     the wallet screens and the send field widgets
+src/ui/*.rs      one file per screen group: list, create, scan, backup, settings, lock, setup,
+                 password, guide, icons
+src/app.rs       module root: Screen/Menu/State/Default, shared accessors and type re-exports
+src/app/         tick plus one file per feature (lock, setup, list, create, home, send, scan,
+                 backup, password, settings, wallets, persist, sync, load) and send/worker
 src/model.rs     pure types + formatting (no Rune types): Network, Asset, Wallet, amounts
 src/qr.rs        offline QR decode (PNG/JPEG or camera RGBA), no Rune types: the send scanner's codec
 src/scan.rs      one scan session: Pixels preview, Latest results, camera stop/start flags
@@ -116,6 +125,16 @@ scripts/check-keys.py  code ↔ catalogs checker (run by ./dev.sh --check)
 android/         AndroidManifest + launcher icons (package dev.polygon.wallet)
 android.sh       no-Gradle APK build / install / launch (mirrors rune's android-run.sh)
 ```
+
+The app and home screens use Rust's file+directory module form (`src/app.rs` +
+`src/app/`, `src/ui/home.rs` + `src/ui/home/`) so the old `app::X` / `home::X` paths stay
+valid. `impl State` is split across `src/app/<feature>.rs`; methods called from `tick` or a
+sibling feature are `pub(super)`. The UI kit modules are private and `ui/mod.rs` re-exports
+them, so `ui::primary` and friends keep one public path.
+
+Soft budget: a production file is ~450 lines; the documented exceptions are `app.rs` (≤ 600),
+`app/tick.rs` (≤ 250) and `lib.rs` (≤ 200). A screen file that grows past 450 gets another
+functional seam, not a rename.
 
 The crate is a library (`cdylib` + `rlib`) plus a thin desktop binary, so the same state and
 views run in the desktop window and in the Android `RuneActivity`. `#![deny(unsafe_code)]` at
@@ -320,7 +339,7 @@ right.
 - **Removing a wallet asks for the wallet password.** The delete confirmation carries a secure
   password field, not just a Yes/No: the typed value is checked against the vault copy and the
   cloud row is deleted only on a match, so an unlocked window is not enough to erase a key. The
-  field is zeroized and cleared on cancel, on a rejected password and on success. (`src/app.rs`,
+  field is zeroized and cleared on cancel, on a rejected password and on success. (`src/app/wallets.rs`,
   `src/view.rs`)
 - **Generated values avoid the digit `4`.** A generated app password is drawn without it, and
   `keys::create_wallet` keeps drawing keys until the derived address contains none (`4` reads as
@@ -335,7 +354,7 @@ right.
   order table, no pin state and no cross-device order log. `State::sort_wallets` keeps the
   vector sorted by rank then address, so a row that predates ranks (rank `0`) still has a
   stable place. A filtered list is not draggable:
-  a drop among hidden rows would be a move the user cannot see. (`src/app.rs`,
+  a drop among hidden rows would be a move the user cannot see. (`src/app/list.rs`,
   `src/ui/list.rs`, `src/store.rs`)
 
 - **The QR is the raw key; the backup is a standard keystore.** Once the vault has opened the row,
@@ -374,7 +393,7 @@ right.
   still no in-app restore page (importing the keystore is future work) and no key escrow.
 - **One signing path, one broadcast.** compose → review → system unlock → vault-opened
   signature → broadcast → sent → receipt, in that order. A worker thread (`run_send` in
-  `src/app.rs`) performs the key and network calls and reports through a channel; `tick`
+  `src/app/send/worker.rs`) performs the key and network calls and reports through a channel; `tick`
   applies the result. The sign button disappears the moment signing starts. A transfer asks the
   platform `SystemGate` again before it opens the key — the launch lock can be hours old and an
   unlocked window alone must not spend — so `SignPhase::Authorizing` comes first, and a refusal
@@ -406,7 +425,7 @@ right.
 - **Networks are values, not strings.** `Network::chain_id()` and `explorer_tx()`;
   never write an RPC or explorer URL inside a screen.
 - **Keep the seams.** Do not scatter `if is_demo` through the UI: scenes build a neutral
-  in-memory placeholder in `src/lib.rs`, `src/store.rs` is the public record, `src/chain.rs`
+  in-memory placeholder in `src/scenes/`, `src/store.rs` is the public record, `src/chain.rs`
   is the only network path, `src/keystore.rs` is the only key store, and `src/backup.rs` is the
   only backup format. A real backend replaces a `Vault` implementation or one function, never a
   screen.
@@ -414,7 +433,7 @@ right.
   what its code path actually does. `keystore::platform() == None` means no key storage exists;
   never advertise biometrics, a platform store, background sync or a backup target that has no
   module and no call path.
-- **Every screen has a scene** (`SCENES` in `src/lib.rs`) that needs no key, no network and no
+- **Every screen has a scene** (`SCENES` in `src/scenes/mod.rs`) that needs no key, no network and no
   clock; `every_screen_has_a_scene_that_renders` is the floor, not the goal.
 
 ## Localisation
@@ -484,7 +503,7 @@ right.
   rather than appending to it — ship every face the UI needs in that one slice, and register the
   script's fallback (`App::script_fallback` / `Tx::set_script_fallback`) where the automatic
   fallback does not apply.
-- Sizes and weights only from `src/ui/mod.rs` (`DISPLAY`, `TITLE`, `HEADING`, `BODY`, `BODY_LH`,
+- Sizes and weights only from `src/ui/kit/typography.rs` (`DISPLAY`, `TITLE`, `HEADING`, `BODY`, `BODY_LH`,
   `LABEL`, `CAPTION`, `CAPTION_LH`, `MICRO`, `MONO`); no raw size/weight at call sites. Body copy
   that may wrap uses `BODY_LH`/`CAPTION_LH`, not the tight siblings.
 - Addresses, hashes and amounts use `MONO`, and long ones need `.wrap_anywhere()` (see Layout).
@@ -608,7 +627,7 @@ accessibility names; a visible label is a real `Field` label, not a placeholder 
 
 - `Runtime` drives frames, pointer, keys, IME and a11y without a window:
   `Runtime::new(state, view::view, (PHONE_W, PHONE_H), Env { system_dark, scale })`. The helpers
-  in `src/lib.rs` are the pattern: `rt()` sets `rt.poll = Some(poll)`, frames and
+  in `src/tests/testkit.rs` are the pattern: `rt()` sets `rt.poll = Some(poll)`, frames and
   `settle_all()`; `settle()` invalidates after a direct `rt.state` write; `tap()` settles before
   `find`; `advance()` steps 1/60 s frames.
 - One test per behaviour: input → state change → presented geometry. Assert on keys
@@ -654,7 +673,7 @@ a single rev only if it still matches that tree.
   can only come from the row inserted at broadcast; a receipt check started at broadcast, on
   refresh and when its detail dialog opens is what moves it to confirmed. Blockscout's public API
   answered `403` with a Cloudflare challenge on 2026-12-07, which is exactly the case this path
-  covers. (`src/app.rs` → `start_receipt_check`, `src/chain.rs` → `recent_token_activity`)
+  covers. (`src/app/send.rs` → `start_receipt_check`, `src/chain.rs` → `recent_token_activity`)
 - **The D1 REST API takes one statement per request and has no cross-request transaction.**
   `POST /accounts/{account}/d1/database/{db}/query` with `{"sql": "...", "params": [...]}`;
   `params` are JSON scalars, so a sealed record travels as hex. `meta.changes` is how a guarded
@@ -759,6 +778,19 @@ a single rev only if it still matches that tree.
   `currentColor` parts. Source artwork pads its glyph differently per file, so size each mark for
   a common optical weight rather than handing every one the same size.
   (`crates/rune-text/src/icon.rs`, `crates/rune-text/src/icon/color.rs`)
+
+- **A headless scene must not follow the wall clock.** `scenes::SCENE_NOW` seeds `State::now`
+  and `State::tick` keeps `now` unchanged while `is_scene` is set; without that, the tx detail
+  prints the capture date and two captures of the same scene can never be byte-identical.
+  (`src/scenes/mod.rs`, `src/app/tick.rs`)
+- **`impl State` can be split across feature files.** A child module of `app` can define an
+  inherent impl and reach the parent's private fields; methods called from `app::tick` or a
+  sibling feature must be `pub(super)`. `app.rs` keeps `State`/`Default` and re-exports the
+  moved public types, so `crate::app::X` paths and every caller stay unchanged.
+  (`src/app/`)
+- **A private UI kit plus one public re-export layer keeps call sites stable.** `ui/mod.rs` is
+  the only public path; `mod kit; mod chrome; pub use ...` means `ui::primary` is one item even
+  though its body lives in `ui/kit/controls.rs`. (`src/ui/mod.rs`, `src/ui/kit/mod.rs`)
 
 ## Pins
 

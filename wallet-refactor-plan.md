@@ -625,3 +625,65 @@ main ──► pre-refactor
 **开工前一句话检查**：
 
 > 这个任务要写的文件，现在有没有另一个写者在写？如果有，换一条泳道或等。
+
+---
+
+## 11. As built（2026-12-07）
+
+T0–T6 已完成，T8 的 `AGENTS.md` / `rune.toml` 已更新；T7（`tests/arch.rs`）是可选项，本轮未做；T9 的临时目录清理在最后执行。
+所有改动都在工作区里顺序完成（没有开三条 worktree），因为本轮只有一个写者；文件面仍然按三条泳道分开，后续要并行时按 §3 的矩阵执行。
+
+### 实际文件
+
+| 文件 | 行数 | 说明 |
+|---|---:|---|
+| `src/lib.rs` | 131 | 组合根；场景/测试已搬走 |
+| `src/app.rs` | 445 | `Screen`/`Menu`/`State`/`Default`/访问器/`pub use` |
+| `src/app/tick.rs` | 76 | 只有 `tick` 和四个时间/窗口 helper |
+| `src/app/load.rs` | 72 | 首次云端读取 |
+| `src/app/send.rs` / `send/worker.rs` | 384 / 112 | 发送界面状态 / 签名广播 worker |
+| `src/app/setup.rs` | 413 | 首次启动 + 锁之后的设置 |
+| `src/app/backup.rs` | 328 | 备份流程 |
+| `src/app/sync.rs` | 211 | 刷新、历史、回执排空 |
+| `src/ui/mod.rs` | 20 | 只有 `mod kit/chrome; pub use` 和屏幕模块 |
+| `src/ui/chrome.rs` | 258 | titlebar/header/menu/screen/frame/swipe-back |
+| `src/ui/kit/*.rs` | 8–314 | typography/layout/controls/chips/qr/feedback/overlay/color |
+| `src/ui/home.rs` | 62 | 模块根 + `rename_dialog` |
+| `src/ui/home/dashboard.rs` | 193 | 钱包首页 |
+| `src/ui/home/send.rs` / `send/parts.rs` | 311 / 185 | 发送屏 / 字段小组件 |
+| `src/ui/home/activity.rs` | 280 | 首页活动 + 历史 |
+| `src/ui/home/balance.rs` | 157 | 余额卡 |
+| `src/ui/home/detail.rs` | 136 | 交易详情 + `format_time` 测试 |
+| `src/ui/home/receive.rs` | 86 | 收款 |
+| `src/tests/*.rs` | 1 个 `mod.rs` + `testkit.rs` + 10 个功能文件 | 82 个测试按功能归位 |
+
+### 与计划的偏差
+
+1. **T1 的时钟固定修改了 `app.rs` 一行**（`tick` 对 `is_scene` 不跟随墙钟）。这是为了让 `tx-detail` 和相对时间标签可复现；它使 T1 与 T3/T4 不能并行，T1 合并后才恢复三条泳道互不重叠。已写进 §3.2。
+2. **T4 多了两个接缝**：`app/load.rs`（首次云端读取）和 `app/send/worker.rs`（签名/广播）。前者把 `setup.rs` 压到 413 行，后者把 `send.rs` 压到 384 行。
+3. **T4 把 `drain_*` 放回功能文件**，`app/tick.rs` 只留调度（76 行），没有停在 400 行。
+4. **T6 多了 `home/dashboard.rs` 和 `home/send/parts.rs`**：`home.rs` 从 1,372 行降到 62 行，`send.rs` 311 行；`ui/home.rs` 仍是模块根，`view.rs` 的 `home::home` / `home::send` 等路径不变。
+5. **T7 未做**：没有新增 `tests/arch.rs`。`cargo test` 仍是 171 passed + 1 ignored；边界仍由现有测试与 review 保证。
+6. **所有改动顺序完成**，没有真正开三条 worktree；但提交仍按 Lane A/B/C 分组，回滚粒度不变。
+
+### 验证结果
+
+- `cargo check --all-targets`：通过。
+- `cargo test`：171 passed，0 failed，1 ignored（Linux-only 的端到端测试不参与 Windows 编译）。
+- 场景：63 个，`--list-scenes` 顺序与基线一致。
+- parity：63 个场景 / 69 棵树 / 63 张 PNG 与 `base-t1` 逐字节一致；`base-t1` 与 `base-t1b` 两次独立截图也一致。
+- `base-t1` 与重构前 `before` 的唯一差异是 `tx-detail*` 的绝对时间（固定场景时钟导致），属于预期的 fixture 修正。
+- `python3 scripts/check-keys.py`：本机 `python3` 是 Microsoft Store 占位；未改 `t!` / catalog，按计划不把“跳过”当“通过”，需要时在装有 Python 的环境里补跑。
+
+### 提交
+
+```
+d85b723 refactor: move the scene fixtures into src/scenes
+f922e75 chore: add a scene-parity checker for the refactor
+1fa9172 refactor: move the headless test suite into src/tests
+21dd8c4 refactor: move the tick dispatch into app/tick.rs
+1ea501b refactor: split the app state by feature
+8abbef1 refactor: move the feature drains and send worker next to their features
+a67ebaa refactor: split the UI kit and chrome out of ui/mod.rs
+70935f1 refactor: split the wallet screens out of ui/home.rs
+```
