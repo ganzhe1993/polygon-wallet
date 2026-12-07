@@ -131,11 +131,6 @@ fn options(s: &State, t: &AppTheme, items: &mut Vec<El>) {
     if let Some(error) = s.backup.error {
         items.push(ui::notice(t, icons::alert(15.0, t.warn), i18n::t(error)));
     }
-    items.push(ui::notice(
-        t,
-        icons::alert(15.0, t.warn),
-        t!("backup.warning_point_3"),
-    ));
 }
 
 fn method<F>(
