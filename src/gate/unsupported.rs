@@ -1,9 +1,10 @@
 //! The fallback for a target with no wired system lock (today: Android).
 //!
-//! Android's `BiometricPrompt` needs the live `FragmentActivity`, and Rune's Android host keeps
-//! its activity inside `dev.rune.RuneActivity` without exposing a prompt hook. Rather than claim
-//! a gate the code cannot call, this reports `Unsupported` and the lock screen asks for the app
-//! password. Wiring it needs an upstream Rune host method, not a screen change.
+//! Upstream Rune now exposes `Tx::request_user_presence` (Android `BiometricPrompt`, API 26+), but
+//! it answers through a callback while `SystemGate::unlock` is a blocking worker call. Until the
+//! lock path can land that answer asynchronously in `tick`, this reports `Unsupported` and the
+//! lock screen asks for the app password. Do not add a custom `RuneActivity` subclass or a JNI
+//! bridge for it; the framework API is the path.
 
 use super::{GateError, GateStatus, SystemGate};
 

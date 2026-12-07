@@ -272,20 +272,18 @@ right.
   screen — not even setup — is drawn while `lock.stage != Unlocked`. Windows uses Windows Hello
   through `UserConsentVerifier`; Apple uses `LAContext` `DeviceOwnerAuthentication` (biometrics or
   the device passcode); Linux tries `fprintd-verify` and then `pkexec`, which is polkit's
-  administrator/password prompt, not a fingerprint; Android reports `Unsupported` because Rune's
-  host exposes no activity or `BiometricPrompt` hook, and the lock falls back to the typed app
-  password. A `NeedsSetup` status blocks until the user turns the method on; only `Unsupported`
-  offers the password path. The gate is a presence check, not a key binding, and it stops a person
-  at an unlocked desktop, not code running as the user. The app-password fallback verifies against
-  the vault copy; it never calls the cloud. Android is deferred to Rune, not a gap to fill here:
-  the host's Activity is the only place a `BiometricPrompt` can attach, so
-  `src/gate/unsupported.rs` keeps the typed app-password path until upstream has an API. The
-  request is filed as https://github.com/anomalyco/rune/issues/4093 (2026-12-07). Do not add a
-  custom `RuneActivity` subclass or a second JNI bridge for this. If Android system unlock is
-  asked for again, first refresh `../rune` to the current upstream `dev`
-  (`git -C ../rune pull --ff-only`) and read that issue;
-  if it is fixed, use the framework API and delete `src/gate/unsupported.rs`; if it is still
-  open, leave the password fallback.
+  administrator/password prompt, not a fingerprint; Android still reports `Unsupported` in this
+  build and the lock falls back to the typed app password. A `NeedsSetup` status blocks until the
+  user turns the method on; only `Unsupported` offers the password path. The gate is a presence
+  check, not a key binding, and it stops a person at an unlocked desktop, not code running as the
+  user. The app-password fallback verifies against the vault copy; it never calls the cloud.
+  Upstream issue #4093 is fixed at `a6a4541`: `Tx::request_user_presence(options, on_answer)` now
+  reaches Android's `BiometricPrompt` (API 26+; `UserPresenceError::Unavailable` on desktop, iOS
+  and web), so the host is no longer the blocker. `SystemGate::unlock` is a blocking worker call
+  while the framework API answers through a callback, so `src/gate/unsupported.rs` stays until
+  the lock lands that answer asynchronously (request from a handler, resolve in `tick`, plus
+  `USE_BIOMETRIC` in the Android manifest); do not add a custom `RuneActivity` subclass or a
+  second JNI bridge for it.
 - **One wallet password, one sealed row per wallet.** The password derives an Argon2id key that
   seals a random master; the master seals every wallet's key and its profile. The two secrets —
   password and API token — reach `keystore::Vault` (the system vault, or Android Keystore
@@ -647,7 +645,7 @@ down **in the same session**. App-specific rules go in the section they belong t
 that do not go here, one line naming the file that proves them. Never write into
 `~/.cargo/git/checkouts/` (a Cargo cache; a rev bump deletes it); a framework fix follows
 **Framework fixes**. If a skill / workflow doc for Rune exists, update it too.
-Checked against `../rune` @ `abfa9db` (2026-12-07). The tree follows upstream `dev` and is
+Checked against `../rune` @ `a6a4541` (2026-12-07). The tree follows upstream `dev` and is
 fast-forwarded every five hours, so re-verify these facts against the current head — one outlives
 a single rev only if it still matches that tree.
 
@@ -680,13 +678,12 @@ a single rev only if it still matches that tree.
 - **`pkexec` is not biometric.** It authenticates through polkit, which on a default desktop asks
   for the administrator password; `fprintd-verify` is the fingerprint path and is tried first.
   (`src/gate/linux.rs`)
-- **Rune's Android host exposes no activity or `BiometricPrompt` hook.** The gate reports
-  `Unsupported` and the lock falls back to the typed app password until the host grows one.
-  Upstream request: https://github.com/anomalyco/rune/issues/4093 (2026-12-07), checked at
-  `e7ed160`. This is upstream-blocked, not an app gap: do not add a custom `RuneActivity`
-  subclass or a second JNI bridge. When it comes up again, bump all Rune entries to the latest
-  rev and read the issue first; a fixed upstream API replaces `src/gate/unsupported.rs`.
-  (`src/gate/unsupported.rs`, `crates/rune/src/platform/android/host.rs`)
+- **Android user presence is a callback, not a blocking call.** `Tx::request_user_presence(
+  UserPresenceOptions, on_answer)` delivers `UserPresenceResult` later (Android
+  `BiometricPrompt` on API 26+, `UserPresenceError::Unavailable` on desktop, iOS and web), and a
+  headless test drives it through `Runtime::resolve_user_presence`. The app's gate is a worker
+  thread, so Android stays on `Unsupported` until that path can land an async answer; upstream
+  #4093 is fixed at `a6a4541`. (`crates/rune/src/user_presence.rs`, `src/gate/unsupported.rs`)
 - **`LAContext.evaluatePolicy` answers on a private queue.** Keep the context alive, send the
   reply through a channel, and block the worker with a timeout. `DeviceOwnerAuthentication`
   includes the device passcode, so a disabled-biometrics device still has a system gate.
