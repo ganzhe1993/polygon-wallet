@@ -23,7 +23,7 @@
 
 ## 1. 基线（2026-12-07 实测，仅作批次大小参考）
 
-单 crate，42 个 `.rs`，共 **19,204 行**；**173 个 `#[test]`**；**63 个场景**。
+单 crate，42 个 `.rs`，共 **19,204 行**；**173 个 `#[test]` 标注**（Windows 上实际收集 172：171 passed + 1 ignored；其中一条 Linux-only 测试不参与编译）；**63 个场景**。
 
 | 文件 | 总行 | 生产 / 测试 | 内容 | 60 天内被改动 |
 |---|---:|---:|---|---:|
@@ -96,6 +96,7 @@ src/
 |---|---|---|
 | T1 + T2 | ❌ | 都写 `src/lib.rs`（即使一个是场景、一个是测试，`mod` 声明在同一文件） |
 | T3 + T4 | ❌ | 都写 `src/app.rs` / `src/app/**` |
+| T1 + T3/T4 | ❌ | T1 的“场景时钟固定”改 `src/app.rs` 的 `tick` 一行；T1 合并后 A 与 B 才完全解耦 |
 | T5 + T6 | ✅ | `ui/mod.rs` vs `ui/home.rs` 不相交；前提是 T5 保留 `ui::*`、T6 保留 `ui/home.rs` 作为模块根 |
 | Lane A（T1/T2）+ Lane B（T3/T4） | ✅ | `lib.rs`/`scenes`/`tests` vs `app.rs`/`app` 文件不相交 |
 | Lane A + Lane C（T5/T6） | ✅ | 同上 |
@@ -248,7 +249,8 @@ foreach ($s in $scenes) {
    - 再逐场景比 `--tree` JSON，**屏蔽 `loopPhase` 和 `cursor`**，只比 `path/key/testId/role/label/text/rect`；
    - PNG 先比字节；不一致再解码比像素（`.NET System.Drawing`，本机没有 ImageMagick）；
    - 有差异非零退出。
-6. 验收：基线全绿；parity 脚本对 before/after 同一份数据返回 0；场景数 63、测试数 173（以本次实测为准）。
+6. 验收：基线全绿；parity 脚本对 before/after 同一份数据返回 0；场景数 63、测试收集数 172（171 passed + 1 ignored，以本次实测为准）。
+7. T1 固定场景时钟后，重新截一套 `base-t1` 作为 T2–T6 的对照基线；`before` 只用于 T1 的“除时间外无差异”检查。
 
 ### T1 场景搬出 `lib.rs`（0.5 d）
 
@@ -272,10 +274,13 @@ foreach ($s in $scenes) {
 2. 按上表切文件；函数体逐字复制，只加 `use crate::app::State;` 等必要 import。
 3. `SCENES` 和每个被 `SCENES` 引用的场景函数改 `pub(crate)`；公共夹具也是 `pub(crate)`。
 4. `lib.rs`：`mod scenes;` + `use scenes::SCENES;`；`start()` 其余不动。
+5. 固定场景时钟：新增 `scenes::SCENE_NOW`，在 `scene_wallets`、`scene_list_many`、`scene_transfers` 里写入 `s.now`；并在 `State::tick` 里让 `is_scene` 不跟随墙上时钟（`let now = if self.is_scene { self.now } else { now_ms() };`）。没有这一步，`tx-detail` 和相对时间标签会随截图日期变化，任何两次截图都不可能逐字节相同。这是 fixture 修正，单独提交，不算用户可见行为变更；它也是 T1 唯一触碰 `src/app.rs` 的地方。
 
 退出条件：`lib.rs` 生产部分 ≤ 250 行（测试还在，文件总行仍约 2,950；T2 后才 ≤ 200）；场景数量、名字、顺序与基线一致；`--list-scenes` 输出不变。
 
-提交：`refactor: move scene fixtures out of lib.rs`
+提交：
+1. `refactor: move scene fixtures out of lib.rs`
+2. `fix: pin the scene clock so snapshots are reproducible`
 
 ### T2 测试搬出 `lib.rs`（0.5–1 d）
 
@@ -287,7 +292,7 @@ foreach ($s in $scenes) {
 | `src/tests/layout.rs` | 手机/平板/标题栏/弹层尺寸 5 条 |
 | `src/tests/list.rs` | 列表、搜索、排序、拖拽、菜单 15 条 |
 | `src/tests/home.rs` | 首页、收款、历史、详情、滑动返回 13 条 |
-| `src/tests/create.rs` | 创建向导、备份提示 6 条 |
+| `src/tests/create.rs` | 创建向导、备份提示 6 条（其中 1 条 Linux-only，Windows 上不编译） |
 | `src/tests/send.rs` | 发送、扫码、签名、回执、gas 16 条 |
 | `src/tests/backup.rs` | 备份警告、QR、文件对话框 5 条 |
 | `src/tests/password.rs` | 改密 1 条 |
@@ -302,9 +307,10 @@ foreach ($s in $scenes) {
 2. 助手函数放 `testkit.rs`，兄弟文件用 `use super::testkit::*;`；crate 根的类型用显式 `use crate::app::...`，不要依赖 `use super::*` 的传递。
 3. 每个测试函数逐字复制，断言、`.key`、文案不改。
 4. `app.rs` 末尾的 7 个测试、`ui/home.rs` 末尾的 1 个测试**不搬到这里**：它们测的是 `State` 方法 / 被测函数，随 T4、T6 落到对应功能文件。
-5. 每搬一个文件跑 `cargo check --all-targets`；全部完成后跑 `cargo test`。
+5. `a_wallet_created_end_to_end_lands_in_the_vault_and_the_cloud` 带 `#[cfg(target_os = "linux")]`，搬进 `src/tests/create.rs` 时保留这个 cfg 和 `#[ignore]`。
+6. 每搬一个文件跑 `cargo check --all-targets`；全部完成后跑 `cargo test`。
 
-退出条件：测试数 = 基线；`lib.rs` ≤ 200 行；`cargo test` 全绿；`--tree` 与基线一致。
+退出条件：测试数与基线一致（Windows：172 收集 / 171 passed / 1 ignored，无新增 ignored）；`lib.rs` ≤ 200 行；`cargo test` 全绿；`--tree` 与基线一致。
 
 提交：`refactor: move the headless test suite into src/tests`
 
@@ -485,6 +491,7 @@ cargo run -- --list-scenes
 再跑 parity：
 
 - `--tree`：屏蔽 `loopPhase`（`list-loading` 的循环进度）与 `cursor`，逐字段比 `path/key/testId/role/label/text/rect`；
+- `--tree` 里的绝对时间戳（`YYYY-MM-DD HH:MM:SS UTC±HH:MM`）归一化为 `<time>`；场景时钟已固定到 `scenes::SCENE_NOW`，所以时间文本本身也应当一致；
 - `--snap`：先比 PNG 字节；不一致再解码比像素；
 - 宽视口代表场景：`list`、`home`、`settings-app` 的 `--size 768x1024` / `--size 844x390` 树一致；平板布局由 `Runtime::set_viewport` 的两条测试负责，不靠快照；
 - 人工看 3 张关键截图：`home`、`send-review`、`settings-app`（浅色/深色各一遍）。
@@ -505,7 +512,7 @@ cargo run -- --list-scenes
 - [ ] `app.rs` ≤ 600 行；`app/tick.rs` ≤ 250 行；`app/*.rs` 单文件 ≤ 450 行。
 - [ ] `ui/mod.rs` ≤ 150 行；`ui/home.rs` ≤ 80 行；`ui/home/*.rs` ≤ 350 行。
 - [ ] 场景数量、名字、顺序与 T0 基线一致（预计 63）。
-- [ ] 测试全部通过，数量与 T0 基线一致（预计 173），无新增 `#[ignore]`。
+- [ ] 测试全部通过，数量与 T0 基线一致（Windows：172 收集 / 171 passed / 1 ignored），无新增 `#[ignore]`。
 - [ ] 全场景 `--tree` 屏蔽 `loopPhase`/`cursor` 后与基线逐字段一致；关键 PNG 一致。
 - [ ] 没有改 `.key` / `.test_id` / `.role` / `.label` / 文案 / 存储格式 / SQL / 场景名。
 - [ ] `cargo check --all-targets`、`cargo test`、`./dev.sh --check` 通过。
@@ -605,6 +612,7 @@ main ──► pre-refactor
 **不能同时开工**：
 
 - T1 与 T2（同一个 `lib.rs`）
+- T1 与 T3/T4（T1 的时钟修正触碰 `app.rs`）
 - T3 与 T4（同一个 `app.rs`）
 - 任何两个任务写同一个文件
 - 同一 worktree 的两个写者
