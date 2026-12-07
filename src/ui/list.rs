@@ -254,7 +254,7 @@ fn actions(s: &State, t: &AppTheme, k: &Kit) -> El {
             false,
             |s: &mut State| s.start_create(),
         ))
-        .child(search(s, k))
+        .child(search(s, t, k))
         .child(edit_button(s, t))
 }
 
@@ -314,21 +314,48 @@ fn edit_button(s: &State, t: &AppTheme) -> El {
     })
 }
 
-fn search(s: &State, k: &Kit) -> El {
-    TextInput::new(&s.search)
+fn search(s: &State, t: &AppTheme, k: &Kit) -> El {
+    let mut field = TextInput::new(&s.search)
         .placeholder(t!("list.search_hint"))
         .label(t!("list.search"))
         .height(ACTION_H)
         .width(None)
         .leading_icon(&icons::SEARCH)
         .leading_icon_size(14.0)
-        .clear_button()
-        .clear_button_label(t!("list.search_clear"))
-        .on_edit(|s: &mut State| &mut s.search)
+        .on_edit(|s: &mut State| &mut s.search);
+    // Only a query has something to clear; an x over an empty box is a dead control.
+    if !s.search.text.is_empty() {
+        field = field.trailing(clear_search_button(t));
+    }
+    field
         .build(k)
         .key("list/search")
         .grow(1.0)
         .min_w(0.0)
+}
+
+/// The bare x at the field's trailing edge. `TextInput::clear_button` only mounts an action
+/// button — it clears nothing unless `.on_action` does — and its kit style lays a hover wash
+/// behind it, so this control is drawn here instead: no fill of its own (the field is the
+/// surface), the ink brightening to answer the pointer. Keeping the caret in the field matters,
+/// so a click clears the query without ending the edit.
+fn clear_search_button(t: &AppTheme) -> El {
+    let label = t!("list.search_clear");
+    row()
+        .key("list/search-clear")
+        .role("button")
+        .label(label)
+        .help(label)
+        .focusable(true)
+        // Tab reaches it, while a pointer press leaves focus in the field the user is editing.
+        .keyboard_focus_only()
+        .preserve_focus_on_press(true)
+        .size(28.0, 28.0)
+        .center()
+        .hover_brightness(if t.dark { 1.35 } else { 0.72 })
+        .press_brightness(0.9)
+        .on_press(|s: &mut State| s.clear_search())
+        .child(icons::close(15.0, t.muted))
 }
 
 /// The first cloud read in flight, alone and centred: the app's own badge (the hexagon and its

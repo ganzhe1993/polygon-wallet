@@ -21,6 +21,13 @@ impl State {
         self.list_edit = !self.list_edit;
     }
 
+    /// The search box's clear button: back to every wallet, with the caret left where it was so
+    /// the user can start another query without tapping the field again. `TextEdit::clear` keeps
+    /// focus and drops the history, which is what a cleared field should offer.
+    pub fn clear_search(&mut self) {
+        self.search.clear();
+    }
+
     /// 点钱包卡片：公开数据直接可见。切到别的钱包时清掉上一个的临时表单。
     pub fn open_wallet(&mut self, index: usize) {
         if index >= self.wallets.len() {

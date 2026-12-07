@@ -315,6 +315,48 @@ fn the_search_filters_the_list_by_name_or_address() {
 }
 
 #[test]
+fn the_search_clear_button_empties_the_query_and_brings_every_wallet_back() {
+    let _locale = i18n::test_guard();
+    let mut rt = rt(State::with_fixtures());
+    scene_list_many(&mut rt.state);
+    settle(&mut rt);
+    let daily = rt.state.wallets[0].address.clone();
+
+    assert!(
+        rt.presented("list/search-clear").is_none(),
+        "an empty search box has nothing to clear"
+    );
+    type_into(&mut rt, "list/search", "ops");
+    assert!(
+        rt.presented(&format!("wallet/{daily}")).is_none(),
+        "the query filters the list before the clear button is used"
+    );
+    assert!(
+        rt.presented("list/search-clear").is_some(),
+        "a query offers the clear button"
+    );
+
+    tap(&mut rt, "list/search-clear");
+    assert!(rt.state.search.text.is_empty(), "the query is gone");
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some("input"),
+        "clearing keeps the caret in the search field, so typing can start again"
+    );
+    // The control fades out with the tree's default leave motion; one more settled frame lands
+    // the exit so the presented key is really gone.
+    settle(&mut rt);
+    assert!(
+        rt.presented("list/search-clear").is_none(),
+        "the clear button leaves with the query it cleared"
+    );
+    assert!(
+        rt.presented(&format!("wallet/{daily}")).is_some(),
+        "every wallet is back after clearing the search"
+    );
+}
+
+#[test]
 fn dragging_a_card_rewrites_the_saved_order() {
     let _locale = i18n::test_guard();
     let mut rt = rt(State::with_fixtures());
