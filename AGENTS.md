@@ -35,14 +35,14 @@ why it is written that way so readers do not accidentally change it through not 
 ./dev.sh --check                              # the gates: check + test (keys included) + clippy
 ./dev.sh --list                               # every scene name
 ./dev.sh --release                            # optimised build (needs features = ["tooling"] to snap)
-脚本工具\启动钱包界面.cmd                      # Windows: build + open the window (dev.sh --once)
-脚本工具\启动钱包界面.cmd -Watch               # Windows: rebuild + reopen on every save (cargo-watch)
-脚本工具\启动钱包界面.cmd -Scene send          # Windows: open straight on a scene
-脚本工具\启动钱包界面.cmd -Check               # Windows: the gates (check + test + clippy)
-脚本工具\启动钱包界面.cmd --scene home --snap C:\tmp\home.png   # headless picture
+scripts\run-wallet.cmd                        # Windows: build + open the window (dev.sh --once)
+scripts\run-wallet.cmd -Watch                 # Windows: rebuild + reopen on every save (cargo-watch)
+scripts\run-wallet.cmd -Scene send            # Windows: open straight on a scene
+scripts\run-wallet.cmd -Check                 # Windows: the gates (check + test + clippy)
+scripts\run-wallet.cmd --scene home --snap C:\tmp\home.png   # headless picture
 ./android.sh --build-only --abi x86_64        # APK in target/android/polygon-wallet/x86_64/
 ./android.sh --abi x86_64                     # build + adb install + launch (needs ANDROID_HOME)
-脚本工具\安卓模拟器.cmd                     # Windows: start the emulator + build/install/launch
+scripts\android-emulator.cmd                  # Windows: start the emulator + build/install/launch
 cargo check --all-targets && cargo test       # must pass before any handoff
 cargo clippy --all-targets --no-deps -- -D warnings   # no warnings in this crate
 scripts/reset-app-state.sh                    # stop the app + clear its state dirs (clean manual run)
@@ -58,7 +58,7 @@ cargo run -- --snap /tmp/home.png --scene home --settle --scale 2 --theme light
 **改完代码不要手动启动应用。** 开发时自动重启一直在跑（`./dev.sh`）：保存即重建、
 重启窗口并显示最新界面，再手动开一个只会多出一份。需要看画面时用上面的 `--snap`
 无窗口截图（自动单次）。确实要单独开一次窗口用 `./dev.sh --once`。
-Windows 上用 `脚本工具\启动钱包界面.cmd`（PowerShell 版 dev.sh，说明见 `脚本工具\说明.txt`）：
+Windows 上用 `scripts\run-wallet.cmd`（PowerShell 版 dev.sh，说明见 `scripts\README.txt`）：
 默认只构建并开一次窗口，`-Watch` 才盯保存；其余参数（`-Scene`、`--snap`、`--tree`、`-Release`、
 `-Check`、`-List`）照传，未知参数原样交给程序。
 
@@ -66,7 +66,7 @@ Windows 上用 `脚本工具\启动钱包界面.cmd`（PowerShell 版 dev.sh，�
 `target/debug/polygon-wallet.exe`，让 `cargo run -- --snap` 直接失败。这时不要把旧 exe 改名、
 不要另指 `CARGO_TARGET_DIR`、更不要再开一个窗口：先按进程表把那份实例关掉
 （`Stop-Process -Id <pid>` / `taskkill /PID <pid>`），再用同一个二进制跑一次。`./dev.sh` /
-`启动钱包界面.cmd -Watch` 的守望进程本身留着（它负责重建），关的只是它跑起来的那份窗口和多余
+`scripts\run-wallet.cmd -Watch` 的守望进程本身留着（它负责重建），关的只是它跑起来的那份窗口和多余
 实例；关之前看一眼 `git status`，别把别人正在进行的工作连同窗口一起关掉。
 
 Keep iterated code in `src/view.rs` and `src/ui/`: `rune dev` hot-patches function bodies
@@ -836,15 +836,15 @@ a single rev only if it still matches that tree.
 - **`avdmanager create avd -k` wants the full package path.** The value is
   `system-images;<api>;<tag>;<abi>`, not `<api>;<tag>;<abi>`; the short form fails with
   "Package path is not valid. Valid system image paths are: ..." even though the image is
-  installed. (`脚本工具/android-emulator.ps1` → `Ensure-Avd`)
+  installed. (`scripts/android-emulator.ps1` → `Ensure-Avd`)
 - **On Windows, `bash` on PATH is usually WSL, and its paths do not exist for the SDK tools.**
   The Android build must run under Git Bash (`%ProgramFiles%\Git\bin\bash.exe`, found from
   `git.exe`), never the `WindowsApps` `bash.exe`; `android.sh` in turn needs the Windows
   NDK prebuilt (`windows-x86_64`, `*-clang.cmd`) and the suffixed build-tools
-  (`aapt2.exe`, `d8.bat`, `apksigner.bat`). (`android.sh`, `脚本工具/安卓模拟器.cmd`)
+  (`aapt2.exe`, `d8.bat`, `apksigner.bat`). (`android.sh`, `scripts/android-emulator.cmd`)
 - **Windows PowerShell 5.1 reads a .ps1 as ANSI unless it starts with a UTF-8 BOM.** A script
   with Chinese help text and no BOM prints mojibake; `android-emulator.ps1` keeps its console
-  output ASCII and carries a BOM for the help lines. (`脚本工具/android-emulator.ps1`)
+  output ASCII and carries a BOM for the help lines. (`scripts/android-emulator.ps1`)
 
 ## Pins
 
@@ -880,7 +880,7 @@ a single rev only if it still matches that tree.
 要求“不要轮询、不要重复运行”。两条叠加的结果就是——挂死 = 永远没有事件。所以“能挂住”的命令
 不许直接丢后台，按下面做：
 
-- 新命令、新脚本第一次跑，先用最便宜的方式证明它真的在跑：`启动钱包界面.cmd` 用
+- 新命令、新脚本第一次跑，先用最便宜的方式证明它真的在跑：`scripts\run-wallet.cmd` 用
   `POLYGON_WALLET_DRY_RUN=1` 自检参数解析，构建用 `-List` / `--list-scenes` 这种会自己退出的
   入口；参数或入口对不上，干跑立刻就露馅，而不是等半小时。第一次就全量后台、还只等完成通知，
   是这次空转半小时的直接原因。
@@ -894,7 +894,7 @@ a single rev only if it still matches that tree.
   ps -eo pid,etime,stat,args | grep -E 'cargo|rustc|polygon-wallet' | grep -v grep | cut -c1-160
   ```
   ```powershell
-  Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'run\.ps1|cargo' } |
+  Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'run-wallet\.ps1|cargo' } |
       Select-Object ProcessId, ParentProcessId, Name
   ```
 - 卡住时先停、再查：不要一边留着一堆进程一边继续改代码。

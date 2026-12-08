@@ -9,7 +9,7 @@
 #   ./android.sh --release          # release profile
 #
 # This script does not start an emulator. On Windows use
-# 脚本工具\安卓模拟器.cmd: it starts (or reuses) an emulator, provisions a portable
+# scripts\android-emulator.cmd: it starts (or reuses) an emulator, provisions a portable
 # JDK/Kotlin/Python under %LOCALAPPDATA%\polygon-wallet\android-tools on first use, and then
 # runs this script. Run it from Git Bash, not WSL.
 #
@@ -124,7 +124,7 @@ fi
 
 # keytool and java drive d8/apksigner and create the debug keystore.
 if ! command -v java >/dev/null 2>&1 || ! command -v keytool >/dev/null 2>&1; then
-  echo "java/keytool not found: install JDK 21, set JAVA_HOME, or use 脚本工具\\安卓模拟器.cmd" >&2
+  echo "java/keytool not found: install JDK 21, set JAVA_HOME, or use scripts\\android-emulator.cmd" >&2
   exit 1
 fi
 
@@ -135,7 +135,7 @@ if [ -z "$PYTHON" ] || ! "$PYTHON" -c 'import sys' >/dev/null 2>&1; then
   PYTHON="$(command -v python || true)"
 fi
 if [ -z "$PYTHON" ] || ! "$PYTHON" -c 'import sys' >/dev/null 2>&1; then
-  echo "Python 3 not found (install Python 3, set PYTHON, or use 脚本工具\\安卓模拟器.cmd)" >&2
+  echo "Python 3 not found (install Python 3, set PYTHON, or use scripts\\android-emulator.cmd)" >&2
   exit 1
 fi
 
@@ -198,7 +198,7 @@ if [ -z "$KOTLINC" ] && [ -f "$HOME/kotlinc/bin/kotlinc.bat" ]; then
   KOTLINC="$HOME/kotlinc/bin/kotlinc.bat"
 fi
 if [ -z "$KOTLINC" ]; then
-  echo "kotlinc not found (install the Kotlin compiler, set KOTLINC, or use 脚本工具\\安卓模拟器.cmd)" >&2
+  echo "kotlinc not found (install the Kotlin compiler, set KOTLINC, or use scripts\\android-emulator.cmd)" >&2
   exit 1
 fi
 

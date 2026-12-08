@@ -1,17 +1,17 @@
 ﻿#!/usr/bin/env pwsh
 # help: start
-#   安卓模拟器.cmd                    start emulator + build + install + launch
-#   安卓模拟器.cmd -Release           release build
-#   安卓模拟器.cmd -Avd NAME          use (or create) this AVD (default wallet-avd)
-#   安卓模拟器.cmd -Serial SERIAL     use this attached device instead of starting one
-#   安卓模拟器.cmd -NoStart           do not start an emulator; require one on adb
-#   安卓模拟器.cmd -NoBuild           do not rebuild; install the existing APK and launch
-#   安卓模拟器.cmd -ProvisionOnly     only fetch JDK/Kotlin/Python, then exit
-#   安卓模拟器.cmd -NoProvision       do not download tools; use the ones on PATH
-#   安卓模拟器.cmd -Pin 1234          set the emulator screen lock PIN after boot (the app's
+#   android-emulator.cmd                    start emulator + build + install + launch
+#   android-emulator.cmd -Release           release build
+#   android-emulator.cmd -Avd NAME          use (or create) this AVD (default wallet-avd)
+#   android-emulator.cmd -Serial SERIAL     use this attached device instead of starting one
+#   android-emulator.cmd -NoStart           do not start an emulator; require one on adb
+#   android-emulator.cmd -NoBuild           do not rebuild; install the existing APK and launch
+#   android-emulator.cmd -ProvisionOnly     only fetch JDK/Kotlin/Python, then exit
+#   android-emulator.cmd -NoProvision       do not download tools; use the ones on PATH
+#   android-emulator.cmd -Pin 1234          set the emulator screen lock PIN after boot (the app's
 #                                     launch lock needs a device credential on Android)
-#   安卓模拟器.cmd --build-only       build the APK only, no emulator and no install
-#   安卓模拟器.cmd --abi arm64-v8a    real arm64 device (no emulator start)
+#   android-emulator.cmd --build-only       build the APK only, no emulator and no install
+#   android-emulator.cmd --abi arm64-v8a    real arm64 device (no emulator start)
 # help: end
 #
 # Builds the Android APK with ./android.sh (Git Bash), installs it into the emulator and opens
@@ -110,7 +110,7 @@ if ($sdk) {
     if ($candidates.Count -gt 0) { $avdManager = $candidates[$candidates.Count - 1] }
 }
 
-# Self-check: POLYGON_WALLET_DRY_RUN=1 run.cmd <args> prints the plan and exits without
+# Self-check: POLYGON_WALLET_DRY_RUN=1 android-emulator.cmd <args> prints the plan and exits without
 # downloading, starting or building anything.
 if ($env:POLYGON_WALLET_DRY_RUN -eq '1') {
     Say ("mode={0} profile={1} abi={2} avd={3} serial={4} pin={5} noStart={6} noBuild={7} noProvision={8} provisionOnly={9}" -f

@@ -2,12 +2,12 @@
 #
 # Build a Windows test build of Polygon Wallet and drop the exe in dist/.
 #
-#   bash 脚本工具/build-windows.sh                release build (the one to hand out)
-#   bash 脚本工具/build-windows.sh --debug        faster build, much larger exe
-#   bash 脚本工具/build-windows.sh --check        cargo check --all-targets + cargo test first
-#   bash 脚本工具/build-windows.sh --run          start the built exe when it is done
-#   bash 脚本工具/build-windows.sh --open         open dist/ in Explorer
-#   bash 脚本工具/build-windows.sh --out DIR      write somewhere other than dist/
+#   bash scripts/build-windows.sh                release build (the one to hand out)
+#   bash scripts/build-windows.sh --debug        faster build, much larger exe
+#   bash scripts/build-windows.sh --check        cargo check --all-targets + cargo test first
+#   bash scripts/build-windows.sh --run          start the built exe when it is done
+#   bash scripts/build-windows.sh --open         open dist/ in Explorer
+#   bash scripts/build-windows.sh --out DIR      write somewhere other than dist/
 #
 # Run this from Git Bash on Windows. It refuses a Linux/WSL host because that would build a
 # Linux binary, not the .exe this script promises. The app has no runtime asset files: the
@@ -24,12 +24,12 @@ usage() {
     cat <<'EOF'
 Build a Windows test build of Polygon Wallet and drop the exe in dist/.
 
-  bash 脚本工具/build-windows.sh                release build (the one to hand out)
-  bash 脚本工具/build-windows.sh --debug        faster build, much larger exe
-  bash 脚本工具/build-windows.sh --check        cargo check --all-targets + cargo test first
-  bash 脚本工具/build-windows.sh --run          start the built exe when it is done
-  bash 脚本工具/build-windows.sh --open         open dist/ in Explorer
-  bash 脚本工具/build-windows.sh --out DIR      write somewhere other than dist/
+  bash scripts/build-windows.sh                release build (the one to hand out)
+  bash scripts/build-windows.sh --debug        faster build, much larger exe
+  bash scripts/build-windows.sh --check        cargo check --all-targets + cargo test first
+  bash scripts/build-windows.sh --run          start the built exe when it is done
+  bash scripts/build-windows.sh --open         open dist/ in Explorer
+  bash scripts/build-windows.sh --out DIR      write somewhere other than dist/
 
 Run it from Git Bash on Windows. The exe is unsigned, so SmartScreen may ask once.
 EOF

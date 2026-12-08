@@ -2,7 +2,7 @@
 rem Windows entry point for the Polygon Wallet Android emulator launcher.
 rem Starts/reuses an emulator, builds the APK and installs it; see android-emulator.ps1.
 rem The content stays ASCII-only so cmd decodes it the same on every system locale;
-rem the Chinese description lives in the .ps1 help and in the folder's documentation.
+rem the Chinese description lives in the .ps1 help and in README.txt.
 setlocal
 set "PS1=%~dp0android-emulator.ps1"
 if not exist "%PS1%" (

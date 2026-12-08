@@ -1,13 +1,12 @@
 @echo off
 rem Windows entry point for the Polygon Wallet UI launcher.
-rem Finds the .ps1 next to this file and forwards every argument to it.
+rem Runs run-wallet.ps1 next to this file and forwards every argument to it.
 rem The content stays ASCII-only so cmd decodes it the same on every system locale;
-rem the Chinese description lives in the .ps1 header and in 说明.txt.
+rem the Chinese description lives in the .ps1 header and in README.txt.
 setlocal
-set "PS1="
-for %%f in ("%~dp0*.ps1") do set "PS1=%%~ff"
-if not defined PS1 (
-    echo No .ps1 launcher found next to %~f0
+set "PS1=%~dp0run-wallet.ps1"
+if not exist "%PS1%" (
+    echo run-wallet.ps1 is missing next to %~f0
     pause
     exit /b 1
 )

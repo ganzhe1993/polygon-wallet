@@ -1,13 +1,13 @@
 ﻿#!/usr/bin/env pwsh
 # help: start
-#   启动钱包界面.cmd                        构建并打开 Polygon Wallet 窗口
-#   启动钱包界面.cmd -Scene send            直接停在某个场景
-#   启动钱包界面.cmd -Release               优化构建（release）
-#   启动钱包界面.cmd -Watch                 保存即重建重开（需要 cargo-watch）
-#   启动钱包界面.cmd -Check                 门禁：check --all-targets + test（含翻译 key）+ clippy
-#   启动钱包界面.cmd -List                  列出所有场景
-#   启动钱包界面.cmd -NoBuild               不编译，直接重开已有 exe
-#   启动钱包界面.cmd --scene home --snap C:\tmp\home.png --settle --scale 2   无窗口截图
+#   run-wallet.cmd                        构建并打开 Polygon Wallet 窗口
+#   run-wallet.cmd -Scene send            直接停在某个场景
+#   run-wallet.cmd -Release               优化构建（release）
+#   run-wallet.cmd -Watch                 保存即重建重开（需要 cargo-watch）
+#   run-wallet.cmd -Check                 门禁：check --all-targets + test（含翻译 key）+ clippy
+#   run-wallet.cmd -List                  列出所有场景
+#   run-wallet.cmd -NoBuild               不编译，直接重开已有 exe
+#   run-wallet.cmd --scene home --snap C:\tmp\home.png --settle --scale 2   无窗口截图
 # help: end
 #
 # 作用：在 Windows 上构建本仓库（D:\web\wallet）的 Polygon Wallet，并打开它的窗口，方便手动测试。
@@ -19,7 +19,7 @@ Set-StrictMode -Version Latest
 # progress to stderr, and PowerShell 5.1 turns redirected stderr into error records, so keep
 # going and check $LASTEXITCODE instead of stopping on every line.
 $ErrorActionPreference = 'Continue'
-# This file lives in 脚本工具/, one level below the crate: run cargo and the binary from the repo root.
+# This file lives in scripts/, one level below the crate: run cargo and the binary from the repo root.
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $repoRoot
 
@@ -79,7 +79,7 @@ foreach ($a in $binArgs) {
 # variable, so even a mis-parsed -Once can never spawn another watcher.
 if ($watch -and $env:POLYGON_WALLET_WATCH_CHILD -eq '1') { $watch = $false }
 
-# Launcher self-check: POLYGON_WALLET_DRY_RUN=1 run.cmd <args> prints what would run and exits.
+# Launcher self-check: POLYGON_WALLET_DRY_RUN=1 run-wallet.cmd <args> prints what would run and exits.
 if ($env:POLYGON_WALLET_DRY_RUN -eq '1') {
     Say ("mode={0} profile={1} watch={2} noBuild={3} headless={4} binArgs={5}" -f
         $mode, $profile, $watch, $noBuild, $headless, ($binArgs -join ' '))
