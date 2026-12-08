@@ -213,10 +213,10 @@ pub fn decrypt(blob: &[u8], password: &str) -> Result<Secret, BackupError> {
     let mut cipher = Ctr128BE::<Aes128>::new_from_slices(&derived[..16], &iv)
         .map_err(|_| BackupError::Format)?;
     cipher.apply_keystream(&mut plain);
-    let key: [u8; 32] = plain
-        .as_slice()
-        .try_into()
-        .map_err(|_| BackupError::Format)?;
+    // Keep the opened key in a zeroizing buffer instead of a plain local, so restoring a
+    // keystore does not leave a stack copy behind after the length check above.
+    let mut key = Zeroizing::new([0u8; 32]);
+    key.copy_from_slice(&plain);
 
     let derived_address = evm::address_from_key(&key).map_err(|_| BackupError::Key)?;
     if let Some(named) = &file.address
@@ -226,7 +226,7 @@ pub fn decrypt(blob: &[u8], password: &str) -> Result<Secret, BackupError> {
     }
     Ok(Secret {
         address: Zeroizing::new(derived_address),
-        private_key: Zeroizing::new(evm::hex_encode(&key)),
+        private_key: Zeroizing::new(evm::hex_encode(&key[..])),
     })
 }
 

@@ -85,10 +85,13 @@ pub fn address_from_key(key: &[u8; 32]) -> Result<String, CryptoError> {
 /// Generates a fresh secp256k1 secret key from the operating system's random source.
 pub fn generate_key() -> Result<Zeroizing<[u8; 32]>, CryptoError> {
     for _ in 0..16 {
-        let mut bytes = [0u8; 32];
-        getrandom::getrandom(&mut bytes).map_err(|_| CryptoError::Key)?;
-        if SigningKey::from_slice(&bytes).is_ok() {
-            return Ok(Zeroizing::new(bytes));
+        // Fill the zeroizing buffer in place. A plain `[u8; 32]` local moved into
+        // `Zeroizing::new(..)` leaves a second copy on the stack that the wrapper cannot
+        // reach; drawing straight into the owned buffer means every copy is wiped on drop.
+        let mut key = Zeroizing::new([0u8; 32]);
+        getrandom::getrandom(&mut key[..]).map_err(|_| CryptoError::Key)?;
+        if SigningKey::from_slice(&key[..]).is_ok() {
+            return Ok(key);
         }
     }
     Err(CryptoError::Key)

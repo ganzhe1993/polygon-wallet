@@ -166,9 +166,11 @@ pub fn generate_password() -> Result<Zeroizing<String>, KeyError> {
     // favour the first letters. A full batch is all but certain to finish 32 characters.
     let limit = 256 - (256 % PASSWORD_ALPHABET.len());
     while drawn < PASSWORD_CHARS {
-        let mut batch = [0u8; 64];
-        getrandom::getrandom(&mut batch).map_err(|_| KeyError::Key)?;
-        for byte in batch {
+        // The batch is the raw entropy the password is selected from; keep it in a zeroizing
+        // buffer so a dropped or failed draw does not leave it behind on the stack.
+        let mut batch = Zeroizing::new([0u8; 64]);
+        getrandom::getrandom(&mut batch[..]).map_err(|_| KeyError::Key)?;
+        for &byte in batch.iter() {
             if drawn == PASSWORD_CHARS {
                 break;
             }
@@ -198,7 +200,7 @@ pub fn bind(vault: &dyn Vault, remote: &dyn Remote, password: &str) -> Result<()
     match master_with(remote, password) {
         Ok(master) => drop(master),
         Err(KeyError::NoMaster) => {
-            let master = Zeroizing::new(random_key()?);
+            let master = random_key()?;
             let record = seal::seal_master(&master, password)?;
             save_password(vault, password)?;
             remote.put_master(&record)?;
@@ -404,9 +406,10 @@ pub fn remove_wallet(remote: &dyn Remote, address: &str) -> Result<(), KeyError>
     Ok(())
 }
 
-fn random_key() -> Result<[u8; 32], KeyError> {
-    let mut key = [0u8; 32];
-    getrandom::getrandom(&mut key).map_err(|_| KeyError::Key)?;
+fn random_key() -> Result<Zeroizing<[u8; 32]>, KeyError> {
+    // Drawn in place so the only copy of the master lives in a buffer that wipes itself.
+    let mut key = Zeroizing::new([0u8; 32]);
+    getrandom::getrandom(&mut key[..]).map_err(|_| KeyError::Key)?;
     Ok(key)
 }
 
