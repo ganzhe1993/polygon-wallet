@@ -171,3 +171,9 @@ opt-level = 3
 
 [profile.rune-hot.package.fdeflate]
 opt-level = 3
+
+# 依赖只产出「行号表」级别的调试信息，不产出完整变量信息：
+# rune 的 rlib 单个体积从 1.5 GB 降到几百 MB，codegen 和链接都明显变快；
+# 本 crate 自身仍是完整 debug 信息，调试自己的代码不受影响。
+[profile.dev.package."*"]
+debug = "line-tables-only"
