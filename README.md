@@ -30,9 +30,9 @@ covers the rest.
 ## Security
 
 This is a hot wallet for everyday, small-value use, not a savings vault: there is no secure
-element, no multisig and no offline signer. [SECURITY.md](SECURITY.md) covers the threat model,
-what the encryption does and does not protect, and why absolute security means a different,
-fully offline setup (an ESP32 signer plus a phone app).
+element, no multisig and no separate hardware signer. [SECURITY.md](SECURITY.md) covers the
+threat model, what the encryption does and does not protect, and why absolute security means a
+different, physically separate signer (an ESP32 board plus a phone app).
 
 ## License
 

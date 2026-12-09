@@ -40,9 +40,30 @@ not a savings vault and it is not built to be one.
 
 Do not keep more on this wallet than you would carry in a pocket.
 
-For amounts you cannot afford to lose, the honest answer is a **fully offline, air-gapped
-signer**: an ESP32 development board that holds the key and does nothing but sign, plus a phone
-app that builds the transaction, shows it as a QR code and broadcasts the signed result — with
-the board never connected to a network and the phone never seeing the seed. That is a different
-project with a different threat model; this app deliberately trades that isolation for a
-one-tap, everyday experience.
+For amounts you cannot afford to lose, the honest answer is a physically separate signer: a
+small board that owns the key for its whole life, and a phone that builds the transaction and
+broadcasts the result. A working DIY design looks like this:
+
+- **The key never leaves the board.** An ESP32-S3 with an AMOLED screen, one physical button, a
+  battery and a Micro SD slot holds the private key. The phone app stores no key at all.
+- **The phone is the password vault.** It generates a 32-character password and keeps it in the
+  iOS Keychain (`ThisDeviceOnly`, biometric access control) or the Android Keystore (StrongBox,
+  `AUTH_BIOMETRIC_STRONG`), behind Face ID or a strong fingerprint. Nothing unlocks without it.
+- **The key is generated on the board and sealed there.** Hardware TRNG (stirred with a timestamp
+  and the phone's password) produces the key; AES-256-GCM under a password-derived key seals it
+  in flash, protected by Secure Boot v2 and flash encryption, so a stolen board cannot be
+  reflashed to capture the next password. The plaintext key exists in RAM only for one signature,
+  then is zeroed.
+- **Encrypted Bluetooth, paired in person.** Phone and board pair with a six-digit code shown on
+  the board and compared on the phone, so the password never crosses an open link.
+- **What you see is what you sign.** The board receives the raw transaction, decodes it itself,
+  and shows the full recipient, amount and fee on its own screen. Nothing is signed until the
+  user has compared that screen and pressed the physical button — a compromised phone can only
+  ask for a transaction that is visible and refusable.
+- **Backup is the sealed record plus the password.** The same encrypted blob is written to the
+  Micro SD card, so a lost or broken board is restored on new hardware from the card and the
+  password. The paper copy of the password is the recovery root.
+
+The trade is real: no certified secure element, no multisig, and a determined physical attacker
+with lab equipment is out of scope for a DIY build. It is still a different class of wallet from
+this one, which deliberately trades that isolation for a one-tap, everyday experience.
