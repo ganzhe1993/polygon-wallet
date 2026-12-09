@@ -1,8 +1,8 @@
 # Security
 
-This is a **hot wallet**, and it is designed to be one. It targets everyday, small-value,
-high-frequency use: paying for something small, moving a little POL, checking an address. It is
-not a savings vault and it is not built to be one.
+This is a hot wallet, and that is what it was designed to be. It targets small, everyday,
+high-frequency use: paying small amounts and moving a little USDT/USDC for daily spending. It is
+not a savings vault, and it was never built to be one.
 
 ## What the design does
 
