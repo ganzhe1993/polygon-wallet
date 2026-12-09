@@ -70,13 +70,10 @@ this one, which deliberately trades that isolation for a one-tap, everyday exper
 
 ## The part no hardware can fix
 
-A device protects a key; it cannot protect a person. The one who can actually take your money is
-rarely a remote attacker with a laboratory — it is usually someone near you: a relative, a
-housemate, a colleague, someone you hand your phone to for a minute. Unguarded, they have many
-ways in: a glance at the paper password, watching you unlock, "helping" with setup, borrowing the
-phone, or simply taking the board. And once it is known that a wallet holds real money, some of
-them will not stop at trickery; a direct threat to your physical safety is a real way this ends.
+A device protects a key; it cannot protect your safety. The people who can actually take your
+money are rarely remote attackers with a professional laboratory — they are usually the people
+around you: relatives, housemates, colleagues. Once they know the wallet holds real money, theft,
+elaborate scams and direct threats to your person are the risks more worth guarding against.
 
-So the last rule is social, not technical: keep the balance small, keep the paper and the card
-somewhere the people you live with cannot reach, do not discuss what the wallet holds, and treat
-the ability to press *send* as worth more than the money it moves.
+So the last rule is social, not technical. Technology is easy to solve; human nature is not, and
+it changes shape every time. Stay on your guard.
