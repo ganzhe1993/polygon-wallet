@@ -1,8 +1,14 @@
 # Security
 
-This is a hot wallet, and that is what it was designed to be. It targets small, everyday,
-high-frequency use: paying small amounts and moving a little USDT/USDC for daily spending. It is
-not a savings vault, and it was never built to be one.
+This is a hot wallet, and that is what it was designed to be. It targets small, frequent,
+everyday use: paying small amounts and moving a little USDT/USDC for daily spending. It is not a
+savings vault, and it was never designed to be one.
+
+Making it meaningfully safer from here would not be a large piece of work. Sealing the wallet key
+with the hardware security chip that iPhones and Pixels already ship (Secure Enclave, Titan M2
+through StrongBox) instead of the current OS key vault, so the key is bound to the device and to
+the user's biometrics, is a small change rather than a redesign. It is simply not the problem
+this wallet set out to solve.
 
 ## What the design does
 
