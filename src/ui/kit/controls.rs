@@ -1,41 +1,94 @@
 use rune::tok::motion;
-use rune::{El, TextStyle, el, row, text};
+use rune::{El, el, row, text};
 use rune_kit::{Field, Kit, TextInput};
 use crate::app::{State};
 use crate::theme::{AppTheme};
 use crate::ui::icons;
-use super::typography::{BODY, LABEL, CAPTION, CAPTION_LH};
+use super::typography::{BODY, BUTTON, LABEL, CAPTION, CAPTION_LH};
 use super::color::lighten;
 
-pub fn primary<F>(t: &AppTheme, label: impl Into<String>, key: &str, enabled: bool, on: F) -> El
-where
-    F: Fn(&mut State) + 'static,
-{
-    let label = label.into();
+/// The look a [`button`] wears: its height, radius, font, ink and fill, so a call site never
+/// restates 52/46 points or a text weight.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Look {
+    /// The screen's one main action: brand fill, 52 points tall.
+    Primary,
+    /// A quieter outlined action, 46 points tall.
+    Secondary,
+    /// The action a confirmation exists to guard, in the danger colour.
+    Danger,
+}
+
+/// The one button body: `look` supplies the geometry and paint, `enabled` supplies the press.
+///
+/// The public wrappers below differ only in the handler signature they accept, so they share this
+/// body. Copying it instead is how the disabled state drifted apart between `primary` and
+/// `danger_tx`: one took itself out of the tab order and the other also said it was disabled.
+fn button(
+    t: &AppTheme,
+    look: Look,
+    label: String,
+    key: &str,
+    enabled: bool,
+    on: impl Fn(&mut State, &mut rune::Tx) + 'static,
+) -> El {
+    let (height, radius, font) = match look {
+        Look::Primary => (52.0, 16.0, BUTTON),
+        Look::Secondary | Look::Danger => (46.0, 14.0, LABEL),
+    };
+    let ink = if !enabled {
+        t.faint
+    } else {
+        match look {
+            Look::Primary => t.on_brand,
+            Look::Secondary => t.text,
+            Look::Danger => t.danger,
+        }
+    };
     let base = row()
         .key(key)
         .role("button")
         .label(label.clone())
         .focusable(enabled)
+        // `focusable(false)` only takes the control out of the tab order; without this a reader
+        // would still announce an available button.
+        .disabled(!enabled)
         .w_full()
-        .h(52.0)
-        .radius(16.0)
+        .h(height)
+        .radius(radius)
         .center()
         .motion(motion::SNAPPY)
-        .child(
-            text(label)
-                .font(TextStyle::new(15.0, 600.0))
-                .color(if enabled { t.on_brand } else { t.faint }),
-        );
-    if enabled {
-        base.fill(t.brand)
+        .child(text(label).font(font).color(ink));
+    if !enabled {
+        return base.fill(t.surface_2).border(1.0, t.line);
+    }
+    let live = match look {
+        Look::Primary => base
+            .fill(t.brand)
             .hover(lighten(t.brand, t.dark))
             .press(lighten(lighten(t.brand, t.dark), t.dark))
-            .press_scale(0.985)
-            .on_press(on)
-    } else {
-        base.fill(t.surface_2).border(1.0, t.line)
-    }
+            .press_scale(0.985),
+        Look::Secondary => base
+            .fill(t.surface)
+            .border(1.0, t.line_strong)
+            .hover(t.surface_2)
+            .press(t.line),
+        Look::Danger => base
+            .fill(t.danger_soft)
+            .hover(t.danger.alpha(0.22))
+            .press(t.danger_soft),
+    };
+    live.on_press(on)
+}
+
+/// The screen's one main action. `enabled` keeps its place and its label while it cannot be taken.
+pub fn primary<F>(t: &AppTheme, label: impl Into<String>, key: &str, enabled: bool, on: F) -> El
+where
+    F: Fn(&mut State) + 'static,
+{
+    button(t, Look::Primary, label.into(), key, enabled, move |s: &mut State, _: &mut rune::Tx| {
+        on(s)
+    })
 }
 
 /// [`primary`] for an action that needs the runtime clock or the clipboard.
@@ -43,55 +96,17 @@ pub fn primary_tx<F>(t: &AppTheme, label: impl Into<String>, key: &str, enabled:
 where
     F: Fn(&mut State, &mut rune::Tx) + 'static,
 {
-    let label = label.into();
-    let base = row()
-        .key(key)
-        .role("button")
-        .label(label.clone())
-        .focusable(enabled)
-        .w_full()
-        .h(52.0)
-        .radius(16.0)
-        .center()
-        .motion(motion::SNAPPY)
-        .child(
-            text(label)
-                .font(TextStyle::new(15.0, 600.0))
-                .color(if enabled { t.on_brand } else { t.faint }),
-        );
-    if enabled {
-        base.fill(t.brand)
-            .hover(lighten(t.brand, t.dark))
-            .press(lighten(lighten(t.brand, t.dark), t.dark))
-            .press_scale(0.985)
-            .on_press_tx(on)
-    } else {
-        base.fill(t.surface_2).border(1.0, t.line)
-    }
+    button(t, Look::Primary, label.into(), key, enabled, on)
 }
 
-/// A quieter action: outlined, same height as `primary`.
+/// A quieter action: outlined, 46 points tall.
 pub fn secondary<F>(t: &AppTheme, label: impl Into<String>, key: &str, on: F) -> El
 where
     F: Fn(&mut State) + 'static,
 {
-    let label = label.into();
-    row()
-        .key(key)
-        .role("button")
-        .label(label.clone())
-        .focusable(true)
-        .w_full()
-        .h(46.0)
-        .radius(14.0)
-        .center()
-        .fill(t.surface)
-        .border(1.0, t.line_strong)
-        .hover(t.surface_2)
-        .press(t.line)
-        .motion(motion::SNAPPY)
-        .on_press(on)
-        .child(text(label).font(LABEL).color(t.text))
+    button(t, Look::Secondary, label.into(), key, true, move |s: &mut State, _: &mut rune::Tx| {
+        on(s)
+    })
 }
 
 /// [`secondary`] for an action that needs the runtime (a file dialog or clipboard read).
@@ -99,23 +114,7 @@ pub fn secondary_tx<F>(t: &AppTheme, label: impl Into<String>, key: &str, on: F)
 where
     F: Fn(&mut State, &mut rune::Tx) + 'static,
 {
-    let label = label.into();
-    row()
-        .key(key)
-        .role("button")
-        .label(label.clone())
-        .focusable(true)
-        .w_full()
-        .h(46.0)
-        .radius(14.0)
-        .center()
-        .fill(t.surface)
-        .border(1.0, t.line_strong)
-        .hover(t.surface_2)
-        .press(t.line)
-        .motion(motion::SNAPPY)
-        .on_press_tx(on)
-        .child(text(label).font(LABEL).color(t.text))
+    button(t, Look::Secondary, label.into(), key, true, on)
 }
 
 /// [`secondary`] in the danger colour, for the action a confirmation exists to guard.
@@ -125,29 +124,7 @@ pub fn danger_tx<F>(t: &AppTheme, label: impl Into<String>, key: &str, enabled: 
 where
     F: Fn(&mut State, &mut rune::Tx) + 'static,
 {
-    let label = label.into();
-    let base = row()
-        .key(key)
-        .role("button")
-        .label(label.clone())
-        .focusable(enabled)
-        .disabled(!enabled)
-        .w_full()
-        .h(46.0)
-        .radius(14.0)
-        .center()
-        .motion(motion::SNAPPY);
-    if enabled {
-        base.fill(t.danger_soft)
-            .hover(t.danger.alpha(0.22))
-            .press(t.danger_soft)
-            .on_press_tx(on)
-            .child(text(label).font(LABEL).color(t.danger))
-    } else {
-        base.fill(t.surface_2)
-            .border(1.0, t.line)
-            .child(text(label).font(LABEL).color(t.faint))
-    }
+    button(t, Look::Danger, label.into(), key, enabled, on)
 }
 
 /// [`nav_row`] for an action that needs the runtime (copying, opening a link).
@@ -181,7 +158,7 @@ where
         .hover(t.surface_2)
         .press(t.line)
         .motion(motion::SNAPPY)
-        .on_press_tx(on)
+        .on_press(on)
         .child(text(title).font(BODY).color(t.text).grow(1.0).truncate())
         .child(right)
 }

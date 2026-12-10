@@ -427,7 +427,7 @@ fn path_card(t: &AppTheme, path: &str) -> El {
                 .fill(t.brand_soft)
                 .hover(t.brand.alpha(0.24))
                 .motion(rune::tok::motion::SNAPPY)
-                .on_press_tx(move |s: &mut State, tx: &mut rune::Tx| {
+                .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                     tx.copy(copy.clone());
                     s.show_toast("toast.path_copied", tx.clock());
                 })

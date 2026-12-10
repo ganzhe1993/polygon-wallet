@@ -67,7 +67,7 @@ fn window_button(
         .hover(t.surface_2)
         .press(t.line_strong)
         .motion(motion::SNAPPY)
-        .on_press_tx_any(move |tx: &mut rune::Tx| action(tx))
+        .on_press(rune::TxHandler::any(move |tx: &mut rune::Tx| action(tx)))
         .child(icon)
 }
 
@@ -209,7 +209,7 @@ where
         .radius(14.0)
         .offset(0.0, offset)
         .motion(motion::SNAPPY)
-        .on_press_tx(on)
+        .on_press(on)
         .child(icon)
 }
 

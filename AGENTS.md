@@ -516,8 +516,12 @@ right.
   (`Menu`, `Select`) take `.build(&k, &mut layer)` and return their trigger. A dialog that is only
   a child of the scroll body scrolls away with it.
 - Build controls from `theme::kit(dark)` (a `Kit::from_palette`); don't hand-roll control colours
-  that the kit already draws. A `Color` comes from `rune::color::hex("#rrggbb")`, `oklch(..)` or
-  an `AppTheme` field; there is no `from_rgb8`.
+  that the kit already draws. The app's own controls in `ui/kit/` are the deliberate exception: they
+  read `AppTheme`, because the 390-point column's 52/46-point actions and 18-point cards are not the
+  kit's desktop metrics. A new control joins `ui/kit` rather than becoming a `rune_kit::Button`; a
+  component whose hard part is a state machine (`TextInput`, `SortableList`, `Slider`,
+  `SegmentedControl`, `Switch`) comes from `rune-kit` directly. A `Color` comes from
+  `rune::color::hex("#rrggbb")`, `oklch(..)` or an `AppTheme` field; there is no `from_rgb8`.
 - `Runtime` does not call the app's `poll`; tests attach it (`rt.poll = Some(poll)`). Direct
   `rt.state` writes need `rt.invalidate()` before the next frame.
 
@@ -693,10 +697,17 @@ down **in the same session**. App-specific rules go in the section they belong t
 that do not go here, one line naming the file that proves them. Never write into
 `~/.cargo/git/checkouts/` (a Cargo cache; a rev bump deletes it); a framework fix follows
 **Framework fixes**. If a skill / workflow doc for Rune exists, update it too.
-Checked against `../rune` @ `dd91cc3` (2026-12-07). The tree follows upstream `dev` and is
+Checked against `../rune` @ `094e8a1e` (2026-12-10). The tree follows upstream `dev` and is
 fast-forwarded every five hours, so re-verify these facts against the current head — one outlives
 a single rev only if it still matches that tree.
 
+- **`on_press` took over the `_tx` handlers, and `WindowOptions` is no longer a struct literal.**
+  `El::on_press_tx` and `on_press_tx_any` are gone: `on_press` takes any `IntoPressHandler`, so a
+  `|s: &mut S, tx: &mut Tx|` closure goes in unchanged. A state-independent closure must be wrapped
+  in `TxHandler::any(|tx: &mut Tx| ..)` — a bare `|tx|` binds `S = Tx` and panics on the downcast.
+  `WindowOptions` is `#[non_exhaustive]`, so `WindowOptions { .., ..Default::default() }` is E0639;
+  build it with `WindowOptions::default().min_size(..).resizable(false)`.
+  (`crates/rune/src/el/handlers/into_press.rs`, `crates/rune/src/window/spec/options.rs`)
 - **A row this device broadcast is settled by `eth_getTransactionReceipt`, never by the explorer.**
   A native POL transfer has no RPC-log fallback, so when Blockscout cannot answer, POL activity
   can only come from the row inserted at broadcast; a receipt check started at broadcast, on
@@ -861,9 +872,12 @@ a single rev only if it still matches that tree.
   it: clone `https://github.com/anomalyco/rune` into `../rune` first (this repo has no CI yet; a
   CI job that appears must do that before its first cargo step). Restoring the `rev = "..."` form
   is a temporary experiment, not the committed shape.
-- Keep the nine `[patch.crates-io]` entries identical to `../rune/Cargo.toml`'s own
+- Keep the `[patch.crates-io]` entries identical to `../rune/Cargo.toml`'s own
   `[patch.crates-io]`: Cargo does not inherit a dependency's patches, so a crate Rune patches and
-  this app does not would be built twice from two sources.
+  this app does not would be built twice from two sources. The set moves with upstream — it is five
+  crates now (`wgpu-hal`, `naga`, `winit`, `sctk-adwaita`, `parley_engine`), because the vendored
+  accesskit crates became path dependencies named `rune-accesskit-*` and are no longer patched.
+  A stale entry fails every build with "patch location ... does not contain packages matching".
 - A suspected framework bug is checked against the current `../rune` head first, then a fix
   follows **Framework fixes**.
 - After the checkout moves (a refresh or a manual pull) run `cargo check --all-targets` and

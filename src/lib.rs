@@ -93,18 +93,15 @@ pub fn start() {
         // native titlebar for a double click to maximize.
         .fit_content_height()
         .titlebar(rune::Titlebar::new(theme::metrics::TITLEBAR_H).controls(false))
-        .window_options(WindowOptions {
+        .window_options(
             // Rune's default minimum content size is 420 x 400, and a non-resizable window still
             // opens at that floor: the 390-point phone came up 420 wide with grey margins beside
             // the column and a bottom menu that stopped short of the window edges. Pin the one
             // size this window has.
-            min_size: Some((
-                model::PHONE_W,
-                model::PHONE_H + theme::metrics::TITLEBAR_H,
-            )),
-            resizable: false,
-            ..Default::default()
-        })
+            WindowOptions::default()
+                .min_size((model::PHONE_W, model::PHONE_H + theme::metrics::TITLEBAR_H))
+                .resizable(false),
+        )
         // Queued profile and preference writes are flushed before the process goes away, and
         // a capture thread must not keep the camera past the window's lifetime.
         .on_close(|state, _tx| {

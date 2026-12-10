@@ -127,6 +127,8 @@ pub(crate) use home::*;
 pub(crate) use send::*;
 
 #[cfg(test)]
+pub(crate) use create::*;
+#[cfg(test)]
 pub(crate) use list::*;
 #[cfg(test)]
 pub(crate) use settings::*;

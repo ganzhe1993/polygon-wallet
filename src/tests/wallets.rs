@@ -99,3 +99,29 @@ fn the_remove_confirmation_is_a_sheet_and_nothing_is_deleted_before_it() {
     let opacity = rt.presented("sheet").map_or(0.0, |(_, opacity)| opacity);
     assert!(opacity < 0.05, "the sheet is fading out, opacity {opacity}");
 }
+
+/// A confirm button that cannot be taken must say so, not only look faint: `focusable(false)`
+/// alone takes it out of the tab order while a reader still announces an available button. The
+/// sheet opens with an empty field, so this is the control a reader meets in that state.
+#[test]
+fn the_remove_confirmation_reports_its_disabled_button() {
+    let _locale = i18n::test_guard();
+    let mut rt = rt(State::with_fixtures());
+    bind_password(&mut rt.state);
+    scene_home(&mut rt.state);
+    settle(&mut rt);
+    rt.state.open_remove();
+    settle(&mut rt);
+    assert!(
+        a11y_states(&rt, "home/remove-confirm").contains(&"disabled".to_string()),
+        "an empty field leaves the confirm button disabled"
+    );
+
+    type_into(&mut rt, "home/remove-password", TEST_APP_PASSWORD);
+    settle(&mut rt);
+    assert!(
+        !a11y_states(&rt, "home/remove-confirm").contains(&"disabled".to_string()),
+        "a password makes the button available"
+    );
+}
+

@@ -74,7 +74,7 @@ pub fn receive(s: &State, t: &AppTheme) -> El {
                     .fill(t.brand_soft)
                     .hover(t.brand.alpha(0.24))
                     .motion(rune::tok::motion::SNAPPY)
-                    .on_press_tx(move |s: &mut State, tx: &mut rune::Tx| {
+                    .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                         tx.copy(full.clone());
                         s.show_toast("toast.copied", tx.clock());
                     })

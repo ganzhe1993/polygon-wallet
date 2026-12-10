@@ -1,6 +1,23 @@
 use super::*;
 use super::testkit::*;
 
+/// A primary action that cannot be taken must say so, not only look faint: `focusable(false)`
+/// alone leaves a reader announcing an available button. Creating a wallet disables its submit
+/// while the key worker runs.
+#[test]
+fn a_working_create_reports_its_submit_as_disabled() {
+    let _locale = i18n::test_guard();
+    let mut state = State::with_fixtures();
+    bind_password(&mut state);
+    scene_create_name_working(&mut state);
+    let rt = rt(state);
+    assert!(
+        a11y_states(&rt, "create/submit").contains(&"disabled".to_string()),
+        "the submit says it is disabled while the key worker runs"
+    );
+}
+
+
 #[test]
 fn naming_the_wallet_creates_it_and_opens_it() {
     let _locale = i18n::test_guard();

@@ -250,6 +250,27 @@ pub(super) fn wait_backup_gate(rt: &mut Runtime<State>) {
     rt.settle_all();
 }
 
+/// The accessibility states of the node keyed `key`, as `Runtime::accessibility_json` reports
+/// them (a node with no states gets an empty list). `states` carries strings such as `disabled`,
+/// `checked` and `focused`, which is how a control says more than its label.
+pub(super) fn a11y_states<S: 'static>(rt: &Runtime<S>, key: &str) -> Vec<String> {
+    fn walk(node: &serde_json::Value, key: &str, out: &mut Vec<String>) {
+        if node.get("key").and_then(|k| k.as_str()) == Some(key)
+            && let Some(states) = node.get("states").and_then(|s| s.as_array())
+        {
+            out.extend(states.iter().filter_map(|s| s.as_str()).map(str::to_owned));
+        }
+        if let Some(children) = node.get("children").and_then(|c| c.as_array()) {
+            for child in children {
+                walk(child, key, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&rt.accessibility_json(), key, &mut out);
+    out
+}
+
 pub(super) fn backup_state(key: [u8; 32]) -> State {
     let mut state = State::with_fixtures();
     let address = crate::evm::address_from_key(&key).expect("a valid key");

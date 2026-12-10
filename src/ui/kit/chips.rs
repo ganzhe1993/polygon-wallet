@@ -72,7 +72,7 @@ fn copy_chip(t: &AppTheme, value: &str, short: bool, key: &str, toast: &'static 
             .radius(6.0)
             .hover(t.line)
             .motion(motion::SNAPPY)
-            .on_press_tx(move |s: &mut State, tx: &mut rune::Tx| {
+            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                 tx.copy(full.clone());
                 s.show_toast(toast, tx.clock());
             })
@@ -134,7 +134,7 @@ pub fn secret_value(t: &AppTheme, key: &str, value: &str) -> El {
                 .border(1.0, t.line_strong)
                 .hover(t.line)
                 .motion(motion::SNAPPY)
-                .on_press_tx(move |s: &mut State, tx: &mut rune::Tx| {
+                .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                     tx.copy_secret(copy.clone(), SECRET_COPY_HOLD);
                     s.show_toast("toast.copied", tx.clock());
                 })
