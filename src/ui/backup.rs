@@ -351,7 +351,20 @@ fn file_stage(s: &State, t: &AppTheme, items: &mut Vec<El>) {
     }
 
     let valid = !s.backup.working && !s.backup.picking;
-    let mut footer = vec![ui::primary_tx(
+    // Save and cancel are peers, so they share one row instead of stacking two full-width
+    // buttons. Cancel takes the left half, as it does on every other pair in the app, and is
+    // absent while a save or the picker is in flight: the one button left says what the form
+    // is waiting for.
+    let mut actions = Vec::new();
+    if valid {
+        actions.push(ui::secondary(
+            t,
+            t!("common.cancel"),
+            "backup/cancel",
+            |s: &mut State| s.backup_back(),
+        ));
+    }
+    actions.push(ui::primary_tx(
         t,
         if s.backup.working {
             t!("backup.working")
@@ -381,16 +394,8 @@ fn file_stage(s: &State, t: &AppTheme, items: &mut Vec<El>) {
                 Err(_) => s.backup_save_failed(),
             });
         },
-    )];
-    if !s.backup.working && !s.backup.picking {
-        footer.push(ui::secondary(
-            t,
-            t!("common.cancel"),
-            "backup/cancel",
-            |s: &mut State| s.backup_back(),
-        ));
-    }
-    items.push(ui::footer(footer));
+    ));
+    items.push(ui::actions(actions));
 }
 
 fn path_card(t: &AppTheme, path: &str) -> El {

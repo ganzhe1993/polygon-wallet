@@ -79,6 +79,7 @@ pub fn actions(children: impl IntoIterator<Item = El>) -> El {
 /// The bare row behind `actions`, for peer buttons inside a card instead of at the screen's
 /// foot: the same equal shares and one height, without the footer's name or top inset. A card
 /// that offers "back it up" beside "later" should not stack them as if one outranked the other.
+/// The row is as tall as a secondary action, so a submit/cancel pair reads as one bar.
 pub fn button_row(children: impl IntoIterator<Item = El>) -> El {
     row()
         .w_full()
@@ -87,7 +88,7 @@ pub fn button_row(children: impl IntoIterator<Item = El>) -> El {
             col()
                 .grow(1.0)
                 .min_w(0.0)
-                .child(button.h(48.0).radius(14.0))
+                .child(button.h(46.0).radius(14.0))
         }))
 }
 

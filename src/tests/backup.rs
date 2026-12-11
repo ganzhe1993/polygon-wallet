@@ -76,6 +76,42 @@ fn the_backup_qr_shows_the_vault_key_and_forgets_it_on_exit() {
 }
 
 #[test]
+fn save_and_cancel_share_one_row_at_the_secondary_height() {
+    let _locale = i18n::test_guard();
+    let mut state = backup_state([0x88u8; 32]);
+    state.backup_proceed();
+    let mut rt = rt(state);
+    tap(&mut rt, "backup/method-file");
+    wait_backup(&mut rt, BackupStage::File);
+
+    let save = rt.presented("backup/save").expect("the save button").0;
+    let cancel = rt.presented("backup/cancel").expect("the cancel button").0;
+    // A pair, not a stack: one row, one height, and that height is the secondary action's 46
+    // points rather than the primary's 52.
+    assert!(
+        (save[1] - cancel[1]).abs() < 0.5,
+        "save and cancel share a row: {save:?} vs {cancel:?}"
+    );
+    assert!(
+        (save[3] - cancel[3]).abs() < 0.5,
+        "save and cancel share a height: {save:?} vs {cancel:?}"
+    );
+    assert!(
+        (cancel[3] - 46.0).abs() < 0.5,
+        "the row is as tall as the secondary action: {cancel:?}"
+    );
+    // Cancel keeps the left half, and the two halves are equal.
+    assert!(
+        cancel[0] + cancel[2] <= save[0] + 0.5,
+        "cancel sits left of save: {save:?} vs {cancel:?}"
+    );
+    assert!(
+        (save[2] - cancel[2]).abs() < 0.5,
+        "the halves are equal: {save:?} vs {cancel:?}"
+    );
+}
+
+#[test]
 fn the_test_build_has_no_backup_destination() {
     let _locale = i18n::test_guard();
     let mut state = backup_state([0x22u8; 32]);
