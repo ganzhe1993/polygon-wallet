@@ -276,3 +276,29 @@ fn the_about_card_opens_the_wallet_guide() {
     tap(&mut rt, "header/back");
     assert_eq!(rt.state.screen, Screen::AppSettings);
 }
+
+#[test]
+fn a_rightward_swipe_is_the_back_button_on_the_settings_subpages() {
+    let _locale = i18n::test_guard();
+    let mut rt = rt(State::with_fixtures());
+
+    scene_guide(&mut rt.state);
+    settle(&mut rt);
+    assert_eq!(rt.state.screen, Screen::Guide);
+    swipe(&mut rt, (24.0, 80.0), (200.0, 84.0));
+    assert_eq!(
+        rt.state.screen,
+        Screen::AppSettings,
+        "指南页鼠标右拖回到设置"
+    );
+
+    scene_password_change(&mut rt.state);
+    settle(&mut rt);
+    assert_eq!(rt.state.screen, Screen::Password);
+    swipe_touch(&mut rt, (24.0, 80.0), (200.0, 84.0));
+    assert_eq!(
+        rt.state.screen,
+        Screen::AppSettings,
+        "修改密码页手指右滑回到设置"
+    );
+}

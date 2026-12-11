@@ -133,5 +133,5 @@ pub fn password(s: &State, t: &AppTheme) -> El {
         ),
     ]));
 
-    ui::screen(s, "password", t, top, ui::body(items), None)
+    ui::swipe_back(ui::screen(s, "password", t, top, ui::body(items), None))
 }

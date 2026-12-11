@@ -86,7 +86,7 @@ pub fn guide(s: &State, t: &AppTheme) -> El {
         .key("guide/rules"),
     );
 
-    ui::screen(s, "guide", t, top, ui::body(items), None)
+    ui::swipe_back(ui::screen(s, "guide", t, top, ui::body(items), None))
 }
 
 /// A card whose rows are separated by the same divider every settings card uses.
