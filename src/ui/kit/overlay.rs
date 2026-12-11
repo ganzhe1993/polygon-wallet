@@ -1,10 +1,11 @@
-use rune::{Color, El, col, el, text};
+use rune::{Color, El, col, el, row, text};
 use crate::app::{State};
 use crate::theme::{metrics, AppTheme};
 use super::typography::{HEADING, BODY_LH};
 
 /// A confirmation sheet: a titled panel over a scrim, with an optional body of its own and
-/// the peer actions along the bottom. The panel is the modal surface, so Rune keeps focus
+/// the peer actions in one row along the bottom (equal shares: a destructive confirm beside the
+/// way out, rather than two stacked bars). The panel is the modal surface, so Rune keeps focus
 /// inside it, prunes the page underneath from the accessibility tree, and dismisses on Escape
 /// or an outside press; `on_dismiss` is the one way out.
 pub fn sheet<F>(
@@ -61,7 +62,19 @@ where
         .center()
         .fill(Color::BLACK.alpha(0.45))
         .on_press(move |s: &mut State| dismiss(s))
-        .child(panel.child(el().h(12.0)).children(actions))
+        .child(
+            panel.child(el().h(12.0)).child(
+                // The actions are peers: one row of equal shares, not a stack. `grow` sets
+                // flex-basis to 0, so the halves stay equal whatever their labels.
+                row()
+                    .key("sheet/actions")
+                    .w_full()
+                    .gap(metrics::PAD)
+                    .children(actions.into_iter().map(|action| {
+                        col().grow(1.0).min_w(0.0).child(action)
+                    })),
+            ),
+        )
 }
 
 /// A dialog whose body is a list of elements rather than a title and one paragraph, for content
