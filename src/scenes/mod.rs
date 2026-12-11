@@ -132,3 +132,5 @@ pub(crate) use create::*;
 pub(crate) use list::*;
 #[cfg(test)]
 pub(crate) use settings::*;
+#[cfg(test)]
+pub(crate) use setup::*;

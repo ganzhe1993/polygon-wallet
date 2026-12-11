@@ -68,6 +68,24 @@ fn the_desktop_titlebar_sits_above_the_fixed_phone_frame() {
     );
 }
 
+/// A page with no back chevron starts its title where the body starts: one spacing step in,
+/// not one step plus an invisible chevron's worth. The padded spacer that used to stand in for
+/// the chevron doubled the indent on the setup and lock headers.
+#[test]
+fn a_header_without_a_back_button_starts_its_title_one_step_in() {
+    let _locale = i18n::test_guard();
+    let mut rt = rt(State::with_fixtures());
+    scene_setup_password(&mut rt.state);
+    settle(&mut rt);
+
+    let title = rt.presented("header/title").expect("the setup title").0;
+    assert!(
+        (title[0] - crate::theme::metrics::PAD).abs() < 0.5,
+        "the title starts one spacing step in: {title:?}"
+    );
+    assert!(rt.presented("header/back").is_none(), "setup has no back");
+}
+
 /// A phone's column is the window in either orientation; a tablet gets the fixed 390-point
 /// wallet column, centred, with only the height following the slab.
 #[test]

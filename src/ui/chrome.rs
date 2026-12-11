@@ -115,11 +115,10 @@ pub fn header(t: &AppTheme, title: impl Into<String>, back: bool, trailing: Opti
             icons::back(18.0, t.text),
             |s: &mut State| s.back(),
         ));
-    } else {
-        bar = bar.child(el().w(12.0));
     }
     bar = bar.child(
         text(title.into())
+            .key("header/title")
             .font(HEADING)
             .color(t.text)
             .grow(1.0)
