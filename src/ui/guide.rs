@@ -8,7 +8,7 @@ use rune::{El, col, row, text};
 
 use crate::app::State;
 use crate::t;
-use crate::theme::AppTheme;
+use crate::theme::{metrics, AppTheme};
 use crate::ui::{self, icons};
 
 pub fn guide(s: &State, t: &AppTheme) -> El {
@@ -105,12 +105,12 @@ fn rows(t: &AppTheme, points: Vec<El>) -> El {
 fn point(t: &AppTheme, glyph: El, title: &'static str, note: &'static str) -> El {
     col()
         .w_full()
-        .gap(4.0)
-        .py(10.0)
+        .gap(metrics::PAD)
+        .py(metrics::PAD)
         .child(
             row()
                 .w_full()
-                .gap(9.0)
+                .gap(metrics::PAD)
                 .center_y()
                 .child(glyph)
                 .child(

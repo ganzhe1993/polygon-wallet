@@ -36,7 +36,7 @@ pub fn backup(s: &State, t: &AppTheme) -> El {
 fn warning(t: &AppTheme, items: &mut Vec<El>) {
     items.push(
         ui::card(t)
-            .gap(12.0)
+            .gap(metrics::PAD)
             .items_center()
             .child(
                 el().size(58.0, 58.0)
@@ -65,7 +65,7 @@ fn warning(t: &AppTheme, items: &mut Vec<El>) {
 
     items.push(
         ui::card(t)
-            .gap(11.0)
+            .gap(metrics::PAD)
             .child(point(t, t!("backup.warning_point_1")))
             .child(point(t, t!("backup.warning_point_2")))
             .child(point(t, t!("backup.warning_point_3"))),
@@ -83,12 +83,12 @@ fn warning(t: &AppTheme, items: &mut Vec<El>) {
 fn point(t: &AppTheme, message: impl Into<String>) -> El {
     row()
         .w_full()
-        .gap(9.0)
+        .gap(metrics::PAD)
         .items_start()
         .child(
             el().size(6.0, 6.0)
                 .radius(3.0)
-                .pt(1.0)
+                .pt(metrics::PAD)
                 .fill(t.warn),
         )
         .child(
@@ -156,7 +156,7 @@ where
         .child(
             row()
                 .w_full()
-                .gap(12.0)
+                .gap(metrics::PAD)
                 .center_y()
                 .child(
                     el().size(42.0, 42.0)
@@ -169,7 +169,7 @@ where
                     col()
                         .grow(1.0)
                         .min_w(0.0)
-                        .gap(3.0)
+                        .gap(metrics::PAD)
                         .child(
                             text(title.to_string())
                                 .font(ui::HEADING)
@@ -207,7 +207,7 @@ fn qr_stage(s: &State, t: &AppTheme, items: &mut Vec<El>) {
         items.push(
             ui::card(t)
                 .key("backup/qr-card")
-                .gap(10.0)
+                .gap(metrics::PAD)
                 .items_center()
                 .child(
                     text(t!("backup.qr_label"))
@@ -230,8 +230,8 @@ fn qr_stage(s: &State, t: &AppTheme, items: &mut Vec<El>) {
                 col()
                     .key("backup/owner")
                     .w_full()
-                    .gap(10.0)
-                    .padding(14.0)
+                    .gap(metrics::PAD)
+                    .padding(metrics::PAD)
                     .radius(metrics::CARD_RADIUS)
                     .fill(t.surface)
                     .border(1.0, t.line)
@@ -239,7 +239,7 @@ fn qr_stage(s: &State, t: &AppTheme, items: &mut Vec<El>) {
                         col()
                             .key("backup/address-block")
                             .w_full()
-                            .gap(6.0)
+                            .gap(metrics::PAD)
                             // The name sits on the label's line, right-aligned and in the same
                             // quiet style: it names the wallet the address below belongs to
                             // without reading as a second value.
@@ -247,7 +247,7 @@ fn qr_stage(s: &State, t: &AppTheme, items: &mut Vec<El>) {
                                 row()
                                     .key("backup/address-head")
                                     .w_full()
-                                    .gap(8.0)
+                                    .gap(metrics::PAD)
                                     .center_y()
                                     .child(
                                         text(t!("backup.address_label"))
@@ -304,7 +304,7 @@ fn file_stage(s: &State, t: &AppTheme, items: &mut Vec<El>) {
         items.push(
             ui::card(t)
                 .key("backup/saved")
-                .gap(12.0)
+                .gap(metrics::PAD)
                 .items_center()
                 .child(
                     el().size(52.0, 52.0)
@@ -397,7 +397,7 @@ fn path_card(t: &AppTheme, path: &str) -> El {
     let copy = path.to_string();
     ui::card(t)
         .key("backup/path")
-        .gap(8.0)
+        .gap(metrics::PAD)
         .child(
             text(t!("backup.path"))
                 .font(ui::MICRO)
@@ -423,7 +423,7 @@ fn path_card(t: &AppTheme, path: &str) -> El {
                 .h(38.0)
                 .radius(11.0)
                 .center()
-                .gap(7.0)
+                .gap(metrics::PAD)
                 .fill(t.brand_soft)
                 .hover(t.brand.alpha(0.24))
                 .motion(rune::tok::motion::SNAPPY)

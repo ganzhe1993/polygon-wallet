@@ -16,7 +16,7 @@ pub(super) fn balance_card(t: &AppTheme, pol: u128, usdt: u128, usdc: u128) -> E
     col()
         .key("home/balance")
         .w_full()
-        .padding(18.0)
+        .padding(metrics::PAD)
         .radius(22.0)
         .fill(gradient[0])
         .border(1.0, rune::Color::WHITE.alpha(0.12))
@@ -31,9 +31,9 @@ pub(super) fn balance_card(t: &AppTheme, pol: u128, usdt: u128, usdc: u128) -> E
 pub(super) fn asset_row(asset: Asset, raw: u128, ink: rune::Color, ink_soft: rune::Color) -> El {
     row()
         .w_full()
-        .gap(12.0)
+        .gap(metrics::PAD)
         .center_y()
-        .py(9.0)
+        .py(metrics::PAD)
         .child(
             el().size(38.0, 38.0)
                 .radius(12.0)
@@ -50,7 +50,7 @@ pub(super) fn asset_row(asset: Asset, raw: u128, ink: rune::Color, ink_soft: run
         )
         .child(
             row()
-                .gap(5.0)
+                .gap(metrics::PAD)
                 .center_y()
                 .child(
                     text(model::format_amount(
@@ -77,14 +77,14 @@ pub(super) fn backup_prompt_card(t: &AppTheme) -> El {
     col()
         .key("home/backup-prompt")
         .w_full()
-        .gap(10.0)
-        .padding(14.0)
+        .gap(metrics::PAD)
+        .padding(metrics::PAD)
         .radius(metrics::CARD_RADIUS)
         .fill(t.warn_soft)
         .child(
             row()
                 .w_full()
-                .gap(9.0)
+                .gap(metrics::PAD)
                 .items_start()
                 .child(icons::alert(15.0, t.warn))
                 .child(
@@ -114,7 +114,7 @@ pub(super) fn backup_prompt_card(t: &AppTheme) -> El {
 pub(super) fn action_row(_s: &State, t: &AppTheme) -> El {
     row()
         .w_full()
-        .gap(10.0)
+        .gap(metrics::PAD)
         .child(
             row()
                 .key("home/receive")
@@ -125,7 +125,7 @@ pub(super) fn action_row(_s: &State, t: &AppTheme) -> El {
                 .h(50.0)
                 .radius(15.0)
                 .center()
-                .gap(8.0)
+                .gap(metrics::PAD)
                 .fill(t.surface)
                 .border(1.0, t.line_strong)
                 .hover(t.surface_2)
@@ -145,7 +145,7 @@ pub(super) fn action_row(_s: &State, t: &AppTheme) -> El {
                 .h(50.0)
                 .radius(15.0)
                 .center()
-                .gap(8.0)
+                .gap(metrics::PAD)
                 .fill(t.brand)
                 .hover(ui::lighten(t.brand, t.dark))
                 .press_scale(0.985)

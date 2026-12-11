@@ -13,7 +13,7 @@ use rune::{El, col, text};
 use crate::app::State;
 use crate::i18n;
 use crate::t;
-use crate::theme::AppTheme;
+use crate::theme::{metrics, AppTheme};
 use crate::ui::{self, icons};
 
 pub fn password(s: &State, t: &AppTheme) -> El {
@@ -34,7 +34,7 @@ pub fn password(s: &State, t: &AppTheme) -> El {
 
     items.push(
         ui::card(t)
-            .gap(14.0)
+            .gap(metrics::PAD)
             .child(ui::labelled(
                 &k,
                 t!("password.old"),
@@ -67,7 +67,7 @@ pub fn password(s: &State, t: &AppTheme) -> El {
             .child(
                 col()
                     .w_full()
-                    .gap(4.0)
+                    .gap(metrics::PAD)
                     .child(
                         text(t!("password.generated_hint"))
                             .font(ui::CAPTION_LH)

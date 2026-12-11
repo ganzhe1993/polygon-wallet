@@ -12,7 +12,7 @@ use rune_kit::{SortableItem, SortableKeyboardMode, SortableList, Switch, TextInp
 use crate::app::State;
 use crate::i18n;
 use crate::t;
-use crate::theme::AppTheme;
+use crate::theme::{metrics, AppTheme};
 use crate::ui::{self, icons};
 
 pub fn send_settings(s: &State, t: &AppTheme) -> El {
@@ -30,7 +30,7 @@ pub fn send_settings(s: &State, t: &AppTheme) -> El {
                 .key(format!("send-settings/order/{}", asset.symbol()))
                 .w_full()
                 .min_h(44.0)
-                .gap(10.0)
+                .gap(metrics::PAD)
                 .center_y()
                 .child(icons::grip(14.0, t.line_strong))
                 .child(
@@ -50,7 +50,7 @@ pub fn send_settings(s: &State, t: &AppTheme) -> El {
     });
     let sortable = SortableList::new("send-settings/order")
         .label(t!("send_settings.order"))
-        .gap(4.0)
+        .gap(metrics::PAD)
         // The page's own body scrolls; three rows never need a viewport of their own, and an
         // eager list without one lays them out in normal flow.
         .scrollable(false)
@@ -92,7 +92,7 @@ pub fn send_settings(s: &State, t: &AppTheme) -> El {
                 .key(format!("send-settings/limit-row/{}", asset.symbol()))
                 .w_full()
                 .min_h(48.0)
-                .gap(10.0)
+                .gap(metrics::PAD)
                 .center_y()
                 .child(
                     el().size(28.0, 28.0)
@@ -139,13 +139,13 @@ pub fn send_settings(s: &State, t: &AppTheme) -> El {
                 row()
                     .w_full()
                     .min_h(44.0)
-                    .gap(10.0)
+                    .gap(metrics::PAD)
                     .center_y()
                     .child(
                         col()
                             .grow(1.0)
                             .min_w(0.0)
-                            .gap(2.0)
+                            .gap(metrics::PAD)
                             .child(
                                 text(t!("send_settings.max_label"))
                                     .font(ui::BODY)
@@ -178,7 +178,7 @@ pub fn send_settings(s: &State, t: &AppTheme) -> El {
         items.push(
             col()
                 .w_full()
-                .gap(2.0)
+                .gap(metrics::PAD)
                 .child(
                     text(t!("send_settings.cloud_failed"))
                         .font(ui::CAPTION_LH)

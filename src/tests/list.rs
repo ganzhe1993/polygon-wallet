@@ -161,7 +161,7 @@ fn the_wallet_list_scrolls_up_to_the_bottom_menu() {
     // menu instead of running under it.
     let card = rt.presented(&last).expect("the last card").0;
     assert!(
-        card[1] + card[3] <= menu[1] - 20.0,
+        card[1] + card[3] <= menu[1] - crate::theme::metrics::PAD,
         "the last card keeps its bottom inset above the menu: {card:?} vs {menu:?}"
     );
 
@@ -181,7 +181,7 @@ fn the_wallet_list_scrolls_up_to_the_bottom_menu() {
     );
     let card = rt.presented(&last).expect("the last card").0;
     assert!(
-        card[1] + card[3] <= menu[1] - 20.0,
+        card[1] + card[3] <= menu[1] - crate::theme::metrics::PAD,
         "the last reorder row keeps its bottom inset above the menu: {card:?} vs {menu:?}"
     );
 }

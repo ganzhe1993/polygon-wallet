@@ -21,8 +21,8 @@ pub fn titlebar(t: &AppTheme) -> El {
         .w_full()
         .h(metrics::TITLEBAR_H)
         .pl(metrics::PAD)
-        .pr(8.0)
-        .gap(2.0)
+        .pr(metrics::PAD)
+        .gap(metrics::PAD)
         .center_y()
         .fill(t.surface)
         .border_sides([0.0, 0.0, 1.0, 0.0], t.line)
@@ -105,7 +105,7 @@ pub fn header(t: &AppTheme, title: impl Into<String>, back: bool, trailing: Opti
         .w_full()
         .h(metrics::HEADER_H)
         .center_y()
-        .gap(6.0)
+        .gap(metrics::PAD)
         .px(metrics::PAD);
     if back {
         bar = bar.child(icon_button(
@@ -116,7 +116,7 @@ pub fn header(t: &AppTheme, title: impl Into<String>, back: bool, trailing: Opti
             |s: &mut State| s.back(),
         ));
     } else {
-        bar = bar.child(el().w(6.0));
+        bar = bar.child(el().w(12.0));
     }
     bar = bar.child(
         text(title.into())
@@ -145,7 +145,7 @@ pub fn bottom_menu(s: &State, t: &AppTheme) -> El {
         .w_full()
         .h(s.layout.bottom_h)
         .px(metrics::PAD)
-        .gap(10.0)
+        .gap(metrics::PAD)
         .center_y()
         .fill(t.surface)
         .child(menu_button(

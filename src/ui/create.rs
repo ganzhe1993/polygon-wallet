@@ -5,7 +5,7 @@ use rune::{El, col, el, text};
 use crate::app::State;
 use crate::i18n;
 use crate::t;
-use crate::theme::AppTheme;
+use crate::theme::{metrics, AppTheme};
 use crate::ui;
 
 pub fn create(s: &State, t: &AppTheme) -> El {
@@ -17,7 +17,7 @@ pub fn create(s: &State, t: &AppTheme) -> El {
     items.push(
         col()
             .w_full()
-            .gap(6.0)
+            .gap(metrics::PAD)
             .child(ui::labelled(
                 &k,
                 t!("create.name_label"),
@@ -44,7 +44,7 @@ pub fn create(s: &State, t: &AppTheme) -> El {
             !s.create.working,
             |s: &mut State| s.create_wallet(),
         )])
-        .pt(6.0),
+        .pt(metrics::PAD),
     );
 
     ui::screen(s, "create", t, top, ui::body(items), None)

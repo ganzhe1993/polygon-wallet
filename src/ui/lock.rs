@@ -8,7 +8,7 @@ use rune::{Align, El, col, text};
 use crate::app::{LockStage, State};
 use crate::i18n;
 use crate::t;
-use crate::theme::AppTheme;
+use crate::theme::{metrics, AppTheme};
 use crate::ui::{self, icons};
 
 pub fn lock(s: &State, t: &AppTheme) -> El {
@@ -18,8 +18,8 @@ pub fn lock(s: &State, t: &AppTheme) -> El {
     let mut items: Vec<El> = vec![col()
         .key("lock/glyph")
         .w_full()
-        .pt(26.0)
-        .pb(4.0)
+        .pt(metrics::PAD)
+        .pb(metrics::PAD)
         .center()
         .child(icons::lock_shield(42.0, t.brand))];
 
@@ -106,7 +106,7 @@ fn body_text(t: &AppTheme, message: impl Into<String>) -> El {
 
 fn password_card(s: &State, t: &AppTheme, k: &rune_kit::Kit) -> El {
     let mut card = ui::card(t)
-        .gap(12.0)
+        .gap(metrics::PAD)
         .child(ui::labelled(
             k,
             t!("lock.password_label"),

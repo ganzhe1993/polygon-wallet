@@ -3,7 +3,7 @@ use crate::app::State;
 use crate::i18n;
 use crate::model::SignPhase;
 use crate::t;
-use crate::theme::AppTheme;
+use crate::theme::{metrics, AppTheme};
 use crate::ui::{self, icons};
 
 
@@ -16,7 +16,7 @@ pub(super) fn max_button(t: &AppTheme) -> El {
         .label(t!("send.max"))
         .focusable(true)
         .h(30.0)
-        .px(10.0)
+        .px(metrics::PAD)
         .radius(9.0)
         .center()
         .fill(t.brand_soft)
@@ -85,8 +85,8 @@ pub(super) fn asset_picker(s: &State, t: &AppTheme) -> El {
         .role("tablist")
         .label(t!("send.asset"))
         .w_full()
-        .gap(4.0)
-        .padding(4.0)
+        .gap(metrics::PAD)
+        .padding(metrics::PAD)
         .radius(14.0)
         .fill(t.surface);
     for asset in s.send_asset_order() {
@@ -151,7 +151,7 @@ pub(super) fn signing_track(t: &AppTheme, phase: SignPhase) -> El {
         i18n::t(SignPhase::Signing.label_key()),
         i18n::t(SignPhase::Broadcast.label_key()),
     ];
-    let mut list = col().key("send/signing").w_full().gap(0.0).pt(6.0);
+    let mut list = col().key("send/signing").w_full().gap(0.0).pt(metrics::PAD);
     for (i, label) in steps.iter().enumerate() {
         let done = i < phase.index();
         let active = i == phase.index();
@@ -160,7 +160,7 @@ pub(super) fn signing_track(t: &AppTheme, phase: SignPhase) -> El {
                 .key(format!("send/phase/{i}"))
                 .w_full()
                 .h(44.0)
-                .gap(10.0)
+                .gap(metrics::PAD)
                 .center_y()
                 .child(if done {
                     el().size(22.0, 22.0)

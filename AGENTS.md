@@ -584,6 +584,9 @@ right.
   screen is one fluid column.
 - The header height comes from `theme::metrics`; the bottom menu reads `State::layout`; don't
   restate `48.0`/`72.0` at a call site.
+- **Spacing is one step: `theme::metrics::PAD` (12 pt).** Every gap, padding, inset and
+  spacing spacer uses it, so screens line up on one grid; don't put a raw `12.0` (or any other
+  spacing number) at a call site. A deliberate adjacency stays `.gap(0.0)`.
 - Rune is Taffy flex/grid with `flex-shrink: 0` and `border-box` defaults. Borders paint inside
   the box and take no layout width; `.border_layout()` opts into a device-pixel-snapped border
   that does, so a padding calculation that adds the border is off by it.

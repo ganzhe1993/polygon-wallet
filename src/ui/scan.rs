@@ -10,7 +10,7 @@ use rune::{El, SurfaceFit, col, el, text};
 use crate::app::State;
 use crate::i18n;
 use crate::scan::ScanPhase;
-use crate::theme::AppTheme;
+use crate::theme::{metrics, AppTheme};
 use crate::ui;
 use crate::ui::icons;
 
@@ -159,7 +159,7 @@ fn status(s: &State, t: &AppTheme) -> Option<El> {
         rune::row()
             .key("scan/status")
             .w_full()
-            .gap(8.0)
+            .gap(metrics::PAD)
             .center()
             .child(icons::camera(18.0, color))
             .child(text(i18n::t(key)).font(ui::LABEL).color(color)),

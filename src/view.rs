@@ -9,7 +9,7 @@ use rune::{Cx, El, col, el, text};
 
 use crate::app::{LockStage, Screen, State};
 use crate::t;
-use crate::theme::theme;
+use crate::theme::{metrics, theme};
 use crate::ui;
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -157,7 +157,7 @@ fn remove_sheet(s: &State, t: &crate::theme::AppTheme) -> El {
     let k = crate::theme::kit(t.dark);
     let mut content = col()
         .w_full()
-        .gap(8.0)
+        .gap(metrics::PAD)
         .child(ui::labelled(
             &k,
             t!("lock.password_label"),
@@ -218,7 +218,7 @@ fn toast_layer(t: &crate::theme::AppTheme, message: &'static str) -> El {
         .h_full()
         .justify_end()
         .items_center()
-        .pb(30.0)
+        .pb(metrics::PAD)
         .a11y_hidden()
         .child(ui::toast(t, crate::i18n::t(message)))
 }

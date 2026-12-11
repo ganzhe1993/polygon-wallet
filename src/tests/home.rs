@@ -228,7 +228,7 @@ fn the_last_card_keeps_a_gap_above_the_bottom_menu_when_scrolled_down() {
     let menu = rt.presented("menu").expect("menu").0;
     let gap = menu[1] - (card[1] + card[3]);
     assert!(
-        gap >= crate::theme::metrics::PAD + 4.0,
+        gap >= crate::theme::metrics::PAD,
         "the about card hugs the menu after scrolling: gap {gap:.1}pt, card {card:?}, menu {menu:?}"
     );
 }

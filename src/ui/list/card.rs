@@ -8,7 +8,7 @@ use crate::app::State;
 use crate::model;
 use crate::model::Wallet;
 use crate::t;
-use crate::theme::AppTheme;
+use crate::theme::{metrics, AppTheme};
 use crate::ui::{self, icons};
 
 /// A wallet while browsing: the whole card opens it, and the reorder controls are absent.
@@ -48,7 +48,7 @@ pub(super) fn edit_card(t: &AppTheme, wallet: &Wallet, draggable: bool) -> El {
 fn wallet_body(t: &AppTheme, wallet: &Wallet, editing: bool, draggable: bool) -> El {
     let right = col()
         .items_end()
-        .gap(3.0)
+        .gap(metrics::PAD)
         .child(
             text(
                 model::format_amount(
@@ -74,7 +74,7 @@ fn wallet_body(t: &AppTheme, wallet: &Wallet, editing: bool, draggable: bool) ->
         );
 
     let middle = col()
-        .gap(4.0)
+        .gap(metrics::PAD)
         .grow(1.0)
         .min_w(0.0)
         .child(
@@ -90,7 +90,7 @@ fn wallet_body(t: &AppTheme, wallet: &Wallet, editing: bool, draggable: bool) ->
                 .truncate(),
         );
 
-    let mut line = row().w_full().gap(10.0).center_y();
+    let mut line = row().w_full().gap(metrics::PAD).center_y();
     if draggable {
         line = line.child(icons::grip(14.0, t.line_strong));
     }

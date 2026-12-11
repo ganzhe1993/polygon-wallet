@@ -2,7 +2,7 @@ use rune::{El, col, el, row, text};
 use crate::app::State;
 use crate::model::Asset;
 use crate::t;
-use crate::theme::AppTheme;
+use crate::theme::{metrics, AppTheme};
 use crate::ui::{self, icons};
 use super::activity::{activity_card, activity_header};
 use super::balance::*;
@@ -38,8 +38,8 @@ pub fn home(s: &State, t: &AppTheme) -> El {
             .key("home/name")
             .w_full()
             .center_y()
-            .gap(8.0)
-            .pt(2.0)
+            .gap(metrics::PAD)
+            .pt(metrics::PAD)
             .child(
                 text(name)
                     .font(ui::HEADING)
@@ -92,7 +92,7 @@ pub fn home(s: &State, t: &AppTheme) -> El {
     items.push(
         col()
             .w_full()
-            .gap(8.0)
+            .gap(metrics::PAD)
             .child(activity_header(t, !wallet.transfers.is_empty()))
             .child(activity_card(
                 t,
@@ -105,7 +105,7 @@ pub fn home(s: &State, t: &AppTheme) -> El {
     items.push(
         col()
             .w_full()
-            .gap(8.0)
+            .gap(metrics::PAD)
             .child(ui::section(t, t!("home.section_backup")))
             .child(
                 ui::card(t)
@@ -120,7 +120,7 @@ pub fn home(s: &State, t: &AppTheme) -> El {
                     .child(
                         row()
                             .w_full()
-                            .gap(10.0)
+                            .gap(metrics::PAD)
                             .center_y()
                             .child(
                                 el().size(38.0, 38.0)
@@ -133,7 +133,7 @@ pub fn home(s: &State, t: &AppTheme) -> El {
                                 col()
                                     .grow(1.0)
                                     .min_w(0.0)
-                                    .gap(2.0)
+                                    .gap(metrics::PAD)
                                     .child(
                                         text(t!("home.backup_row"))
                                             .font(ui::HEADING)
@@ -156,11 +156,11 @@ pub fn home(s: &State, t: &AppTheme) -> El {
     items.push(
         col()
             .w_full()
-            .gap(8.0)
+            .gap(metrics::PAD)
             .child(ui::section(t, t!("home.section_danger")))
             .child(
                 ui::card(t)
-                    .gap(10.0)
+                    .gap(metrics::PAD)
                     .child(
                         text(t!("home.remove_note"))
                             .font(ui::CAPTION_LH)
@@ -178,7 +178,7 @@ pub fn home(s: &State, t: &AppTheme) -> El {
                             .h(46.0)
                             .radius(14.0)
                             .center()
-                            .gap(8.0)
+                            .gap(metrics::PAD)
                             .fill(t.danger_soft)
                             .hover(t.danger.alpha(0.2))
                             .motion(rune::tok::motion::SNAPPY)

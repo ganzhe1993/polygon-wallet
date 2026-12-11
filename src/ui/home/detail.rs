@@ -3,7 +3,7 @@ use crate::app::{State};
 use crate::i18n;
 use crate::model::{self, Network};
 use crate::t;
-use crate::theme::{AppTheme};
+use crate::theme::{metrics, AppTheme};
 use crate::ui::{self};
 
 /// A transfer's absolute timestamp in the user's current time zone: the stored UTC instant moved
@@ -44,7 +44,7 @@ pub(super) fn signed_amount(transfer: &model::Transfer) -> String {
 fn detail_field(t: &AppTheme, label: impl Into<String>, value: El) -> El {
     col()
         .w_full()
-        .gap(6.0)
+        .gap(metrics::PAD)
         .child(
             text(label.into())
                 .font(ui::MICRO)
@@ -89,7 +89,7 @@ pub fn tx_detail(
             .wrap(),
         col()
             .w_full()
-            .gap(2.0)
+            .gap(metrics::PAD)
             .child(text(direction).font(ui::CAPTION).color(t.muted))
             .child(
                 text(signed_amount(transfer))

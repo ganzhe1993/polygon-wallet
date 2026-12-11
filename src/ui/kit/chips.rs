@@ -2,7 +2,7 @@ use rune::tok::motion;
 use rune::{El, row, text};
 use crate::app::{State};
 use crate::model;
-use crate::theme::{AppTheme};
+use crate::theme::{metrics, AppTheme};
 use crate::ui::icons;
 use super::typography::{MICRO, MONO};
 
@@ -12,7 +12,7 @@ pub fn network_pill(t: &AppTheme, network: crate::model::Network) -> El {
         .role("status")
         .label(network.label())
         .h(22.0)
-        .px(8.0)
+        .px(metrics::PAD)
         .radius(11.0)
         .center()
         .fill(t.brand_soft)
@@ -42,9 +42,9 @@ fn copy_chip(t: &AppTheme, value: &str, short: bool, key: &str, toast: &'static 
     let chip = row()
         .key(key)
         .min_h(30.0)
-        .py(6.0)
-        .px(10.0)
-        .gap(8.0)
+        .py(metrics::PAD)
+        .px(metrics::PAD)
+        .gap(metrics::PAD)
         .radius(9.0)
         .center_y()
         .fill(t.surface_2);
@@ -103,9 +103,9 @@ pub fn secret_value(t: &AppTheme, key: &str, value: &str) -> El {
         .key(key)
         .w_full()
         .min_h(46.0)
-        .gap(8.0)
-        .py(10.0)
-        .px(12.0)
+        .gap(metrics::PAD)
+        .py(metrics::PAD)
+        .px(metrics::PAD)
         .radius(12.0)
         .center_y()
         .fill(t.surface_2)
@@ -126,8 +126,8 @@ pub fn secret_value(t: &AppTheme, key: &str, value: &str) -> El {
                 .help(crate::i18n::t("common.copy"))
                 .focusable(true)
                 .h(28.0)
-                .px(10.0)
-                .gap(6.0)
+                .px(metrics::PAD)
+                .gap(metrics::PAD)
                 .radius(8.0)
                 .center()
                 .fill(t.surface)

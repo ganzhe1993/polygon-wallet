@@ -1,7 +1,7 @@
 use rune::{El, col, row, text};
 use crate::app::State;
 use crate::t;
-use crate::theme::AppTheme;
+use crate::theme::{metrics, AppTheme};
 use crate::ui::{self};
 
 /// The rename dialog, drawn in the same panel as the transfer detail. The title already says
@@ -26,7 +26,7 @@ pub fn rename_dialog(s: &State, t: &AppTheme) -> El {
         ),
         row()
             .w_full()
-            .gap(8.0)
+            .gap(metrics::PAD)
             .child(col().grow(1.0).min_w(0.0).child(ui::primary_tx(
                 t,
                 t!("common.save"),

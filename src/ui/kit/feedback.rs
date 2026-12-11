@@ -1,12 +1,12 @@
 use rune::{Color, El, row, text};
-use crate::theme::{AppTheme};
+use crate::theme::{metrics, AppTheme};
 use super::typography::{LABEL, CAPTION_LH};
 
 pub fn notice(t: &AppTheme, glyph: El, message: impl Into<String>) -> El {
     row()
         .w_full()
-        .gap(10.0)
-        .padding(12.0)
+        .gap(metrics::PAD)
+        .padding(metrics::PAD)
         .radius(12.0)
         .fill(t.warn_soft)
         .items_start()
@@ -29,7 +29,7 @@ pub fn toast(t: &AppTheme, message: &str) -> El {
         .label(message)
         .h(38.0)
         .max_w(330.0)
-        .px(16.0)
+        .px(metrics::PAD)
         .radius(19.0)
         .center()
         .fill(if t.dark { t.surface_2 } else { t.text })

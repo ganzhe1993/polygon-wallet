@@ -3,7 +3,7 @@ use crate::app::{SendStage, State};
 use crate::i18n;
 use crate::model;
 use crate::t;
-use crate::theme::{AppTheme};
+use crate::theme::{metrics, AppTheme};
 use crate::ui::{self, icons};
 
 mod parts;
@@ -44,7 +44,7 @@ pub fn send(s: &State, t: &AppTheme) -> El {
             items.push(
                 col()
                     .w_full()
-                    .gap(10.0)
+                    .gap(metrics::PAD)
                     .child(ui::labelled(
                         &k,
                         t!("send.to"),
@@ -99,9 +99,9 @@ pub fn send(s: &State, t: &AppTheme) -> El {
             items.push(
                 col()
                     .w_full()
-                    .gap(4.0)
+                    .gap(metrics::PAD)
                     .items_center()
-                    .pt(10.0)
+                    .pt(metrics::PAD)
                     .child(
                         text(model::format_amount(
                             s.send_amount_raw(),
@@ -119,7 +119,7 @@ pub fn send(s: &State, t: &AppTheme) -> El {
             );
             items.push(
                 ui::card(t)
-                    .gap(8.0)
+                    .gap(metrics::PAD)
                     // The recipient is the one address the user has to check, and the review is
                     // the last chance to do it: the whole address is shown and wraps, never a
                     // shortened one.
@@ -128,7 +128,7 @@ pub fn send(s: &State, t: &AppTheme) -> El {
             );
             items.push(
                 ui::card(t)
-                    .gap(10.0)
+                    .gap(metrics::PAD)
                     // The sender is this wallet, whose address the user already knows; its name
                     // identifies it better than 42 hex characters repeated back.
                     .child(text_row(
@@ -174,9 +174,9 @@ pub fn send(s: &State, t: &AppTheme) -> El {
             items.push(
                 col()
                     .w_full()
-                    .gap(12.0)
+                    .gap(metrics::PAD)
                     .items_center()
-                    .pt(30.0)
+                    .pt(metrics::PAD)
                     .child(
                         el().size(72.0, 72.0)
                             .radius(36.0)
@@ -215,7 +215,7 @@ pub fn send(s: &State, t: &AppTheme) -> El {
             let url = s.network.explorer_tx(&hash);
             items.push(
                 ui::card(t)
-                    .gap(8.0)
+                    .gap(metrics::PAD)
                     .child(
                         text(t!("send.hash"))
                             .font(ui::MICRO)
@@ -263,9 +263,9 @@ pub fn send(s: &State, t: &AppTheme) -> El {
             items.push(
                 col()
                     .w_full()
-                    .gap(12.0)
+                    .gap(metrics::PAD)
                     .items_center()
-                    .pt(30.0)
+                    .pt(metrics::PAD)
                     .child(
                         el().size(72.0, 72.0)
                             .radius(36.0)
@@ -304,7 +304,7 @@ pub fn send(s: &State, t: &AppTheme) -> El {
     }
 
     if let Some(footer) = footer {
-        items.push(footer.pt(6.0));
+        items.push(footer.pt(metrics::PAD));
     }
     ui::swipe_back(ui::screen(s, "send", t, top, ui::body(items), None))
 }

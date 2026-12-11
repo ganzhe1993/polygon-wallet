@@ -16,7 +16,7 @@ pub(super) fn activity_header(t: &AppTheme, show_all: bool) -> El {
             .label(t!("home.activity_all"))
             .focusable(true)
             .h(26.0)
-            .px(6.0)
+            .px(metrics::PAD)
             .center()
             .radius(8.0)
             .hover(t.surface_2)
@@ -90,7 +90,7 @@ fn tx_row(
         .focusable(true)
         .w_full()
         .h(52.0)
-        .gap(12.0)
+        .gap(metrics::PAD)
         .center_y()
         .hover(t.surface_2)
         .press(t.line)
@@ -119,7 +119,7 @@ fn tx_row(
     )
     .child(
         col()
-            .gap(2.0)
+            .gap(metrics::PAD)
             .grow(1.0)
             .min_w(0.0)
             .child(
@@ -148,10 +148,10 @@ pub(super) fn activity_card(t: &AppTheme, transfers: &[model::Transfer], created
                 .font(ui::CAPTION)
                 .color(t.faint)
                 .w_full()
-                .py(6.0),
+                .py(metrics::PAD),
         );
     }
-    let mut card = ui::card(t).gap(0.0).py(4.0);
+    let mut card = ui::card(t).gap(0.0).py(metrics::PAD);
     for (i, transfer) in transfers.iter().enumerate() {
         if i > 0 {
             card = card.child(ui::divider(t));
@@ -247,7 +247,7 @@ fn history_list(s: &State, t: &AppTheme) -> El {
     col()
         .key("history/list")
         .w_full()
-        .py(4.0)
+        .py(metrics::PAD)
         .radius(metrics::CARD_RADIUS)
         .fill(t.surface)
         .border(1.0, t.line)

@@ -23,7 +23,7 @@ pub fn receive(s: &State, t: &AppTheme) -> El {
     items.push(
         ui::card(t)
             .key("receive/qr-card")
-            .gap(10.0)
+            .gap(metrics::PAD)
             .items_center()
             .child(ui::qr("receive/qr", &address, 238.0))
             .child(
@@ -41,8 +41,8 @@ pub fn receive(s: &State, t: &AppTheme) -> El {
         col()
             .key("receive/address")
             .w_full()
-            .gap(10.0)
-            .padding(14.0)
+            .gap(metrics::PAD)
+            .padding(metrics::PAD)
             .radius(metrics::CARD_RADIUS)
             .fill(t.surface)
             .border(1.0, t.line)

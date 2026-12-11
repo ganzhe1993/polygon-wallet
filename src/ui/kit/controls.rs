@@ -2,7 +2,7 @@ use rune::tok::motion;
 use rune::{El, el, row, text};
 use rune_kit::{Field, Kit, TextInput};
 use crate::app::{State};
-use crate::theme::{AppTheme};
+use crate::theme::{metrics, AppTheme};
 use crate::ui::icons;
 use super::typography::{BODY, BUTTON, LABEL, CAPTION, CAPTION_LH};
 use super::color::lighten;
@@ -139,7 +139,7 @@ where
     F: Fn(&mut State, &mut rune::Tx) + 'static,
 {
     let title = title.into();
-    let mut right = row().gap(6.0).center_y();
+    let mut right = row().gap(metrics::PAD).center_y();
     if let Some(value) = value {
         right = right.child(text(value).font(CAPTION).color(t.muted).truncate());
     }
@@ -151,10 +151,10 @@ where
         .focusable(true)
         .w_full()
         .min_h(46.0)
-        .gap(10.0)
+        .gap(metrics::PAD)
         .center_y()
         .radius(10.0)
-        .px(2.0)
+        .px(metrics::PAD)
         .hover(t.surface_2)
         .press(t.line)
         .motion(motion::SNAPPY)
@@ -237,7 +237,7 @@ where
         .checked(checked)
         .focusable(true)
         .w_full()
-        .gap(10.0)
+        .gap(metrics::PAD)
         // The box is 20 pt and a caption line box is 17 pt, so starting both at the same edge
         // leaves the text's optical centre 1.5 pt above the box's — a single-line row looks
         // cropped along the top. Centring the cross axis puts the box on the first line's

@@ -12,7 +12,7 @@ use rune_kit::SegmentedControl;
 use crate::app::{SetupPassword, SetupStep, State};
 use crate::i18n;
 use crate::t;
-use crate::theme::AppTheme;
+use crate::theme::{metrics, AppTheme};
 use crate::ui::{self, icons};
 
 const STEPS: usize = 2;
@@ -52,7 +52,7 @@ pub fn setup(s: &State, t: &AppTheme) -> El {
             items.push(mode_picker(s, t));
             if existing {
                 items.push(
-                    ui::card(t).gap(14.0).child(ui::labelled(
+                    ui::card(t).gap(metrics::PAD).child(ui::labelled(
                         &k,
                         t!("setup.existing_label"),
                         ui::input(
@@ -68,7 +68,7 @@ pub fn setup(s: &State, t: &AppTheme) -> El {
             } else {
                 items.push(
                     ui::card(t)
-                        .gap(14.0)
+                        .gap(metrics::PAD)
                         .child(ui::labelled(
                             &k,
                             t!("password.label"),
@@ -130,7 +130,7 @@ pub fn setup(s: &State, t: &AppTheme) -> El {
             ));
             // The account id is part of every D1 route, but the token usually names its one
             // account; the second field is the fallback when it cannot (see `State::setup_begin`).
-            let mut cloud = ui::card(t).gap(14.0).child(ui::labelled(
+            let mut cloud = ui::card(t).gap(metrics::PAD).child(ui::labelled(
                 &k,
                 t!("setup.token_label"),
                 ui::input(
@@ -209,7 +209,7 @@ fn mode_picker(s: &State, t: &AppTheme) -> El {
     col()
         .key("setup/mode")
         .w_full()
-        .gap(6.0)
+        .gap(metrics::PAD)
         .child(
             SegmentedControl::new(
                 &[t!("setup.mode_new"), t!("setup.mode_existing")],
@@ -230,7 +230,7 @@ fn mode_picker(s: &State, t: &AppTheme) -> El {
 }
 
 fn step_track(t: &AppTheme, number: usize) -> El {
-    let mut track = row().key("setup/track").w_full().gap(6.0).pb(2.0);
+    let mut track = row().key("setup/track").w_full().gap(metrics::PAD).pb(metrics::PAD);
     for i in 1..=STEPS {
         let filled = i <= number;
         track = track.child(el().h(3.0).grow(1.0).radius(2.0).fill(if filled {
@@ -245,8 +245,8 @@ fn step_track(t: &AppTheme, number: usize) -> El {
 fn step_head(t: &AppTheme, title: &'static str, body: &'static str) -> El {
     col()
         .w_full()
-        .gap(6.0)
-        .pt(4.0)
+        .gap(metrics::PAD)
+        .pt(metrics::PAD)
         .child(text(title).font(ui::TITLE).color(t.text).w_full().wrap())
         .child(text(body).font(ui::BODY_LH).color(t.muted).w_full().wrap())
 }

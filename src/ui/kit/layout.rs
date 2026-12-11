@@ -9,13 +9,13 @@ pub fn section(t: &AppTheme, label: impl Into<String>) -> El {
         .font(MICRO)
         .color(t.faint)
         .w_full()
-        .px(4.0)
+        .px(metrics::PAD)
         .text_case(TextCase::Uppercase)
 }
 
 /// A section title with one compact action on the right, for "See all" beside a list heading.
 pub fn section_row(t: &AppTheme, label: impl Into<String>, action: Option<El>) -> El {
-    let mut head = row().w_full().px(4.0).center_y();
+    let mut head = row().w_full().px(metrics::PAD).center_y();
     head = head.child(
         text(label.into())
             .font(MICRO)
@@ -48,9 +48,9 @@ pub fn body(children: impl IntoIterator<Item = El>) -> El {
             col()
                 .key("body/content")
                 .w_full()
-                .gap(14.0)
+                .gap(metrics::PAD)
                 .padding(metrics::PAD)
-                .pb(metrics::PAD + 8.0)
+                .pb(metrics::PAD)
                 .children(children),
         )
 }
@@ -60,8 +60,8 @@ pub fn footer(children: impl IntoIterator<Item = El>) -> El {
     col()
         .key("footer")
         .w_full()
-        .gap(8.0)
-        .pt(10.0)
+        .gap(metrics::PAD)
+        .pt(metrics::PAD)
         .children(children)
 }
 
@@ -76,8 +76,8 @@ pub fn actions(children: impl IntoIterator<Item = El>) -> El {
     row()
         .key("footer")
         .w_full()
-        .gap(8.0)
-        .pt(10.0)
+        .gap(metrics::PAD)
+        .pt(metrics::PAD)
         .children(children.into_iter().map(|button| {
             col()
                 .grow(1.0)
@@ -89,8 +89,8 @@ pub fn actions(children: impl IntoIterator<Item = El>) -> El {
 pub fn card(t: &AppTheme) -> El {
     col()
         .w_full()
-        .gap(10.0)
-        .padding(16.0)
+        .gap(metrics::PAD)
+        .padding(metrics::PAD)
         .radius(metrics::CARD_RADIUS)
         .fill(t.surface)
         .border(1.0, t.line)
@@ -120,8 +120,8 @@ pub fn divider(t: &AppTheme) -> El {
 pub fn empty(t: &AppTheme, glyph: El, title: impl Into<String>, body: impl Into<String>) -> El {
     col()
         .w_full()
-        .gap(10.0)
-        .padding(24.0)
+        .gap(metrics::PAD)
+        .padding(metrics::PAD)
         .items_center()
         .child(
             el().size(56.0, 56.0)

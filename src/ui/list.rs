@@ -50,7 +50,7 @@ pub fn list(s: &State, t: &AppTheme) -> El {
                     t!("list.empty_body"),
                 )
                 .key("list/empty")
-                .pt(24.0),
+                .pt(metrics::PAD),
             );
         }
         return ui::screen(s, "list", t, el(), ui::body(items), None);
@@ -87,7 +87,7 @@ pub fn list(s: &State, t: &AppTheme) -> El {
                         i18n::tf("list.search_empty_body", &[("query", query)]),
                     )
                     .key("list/search-empty")
-                    .pt(24.0),
+                    .pt(metrics::PAD),
                 );
             }
             cards
@@ -113,7 +113,7 @@ pub fn list(s: &State, t: &AppTheme) -> El {
     });
     let sortable = SortableList::new("list/wallets")
         .label(t!("menu.wallet"))
-        .gap(10.0)
+        .gap(metrics::PAD)
         // The scrolling viewport is the app's own (below), not the list's built-in one: it
         // reaches the bottom menu, the way the browsing list and every other screen's body do,
         // and it carries the trailing inset inside the scrolled content. A viewport of its own
@@ -140,8 +140,8 @@ pub fn list(s: &State, t: &AppTheme) -> El {
             .child(
                 col()
                     .w_full()
-                    .pt(10.0)
-                    .pb(metrics::PAD + 8.0)
+                    .pt(metrics::PAD)
+                    .pb(metrics::PAD)
                     .child(sortable),
             ),
         "list/wallets",
@@ -165,7 +165,7 @@ fn list_frame(
     content: El,
 ) -> El {
     // No bottom inset here: the scrolling viewport must reach the bottom menu, or a card that
-    // scrolls past it stops 28 pt short and the strip underneath reads as a cut-off row floating
+    // scrolls past it stops 12 pt short and the strip underneath reads as a cut-off row floating
     // over the background. The inset lives on the scrolled content instead, like `ui::body`.
     let mut body = col()
         .key("list/body")
@@ -192,9 +192,9 @@ fn results(cards: Vec<El>) -> El {
             col()
                 .key("list/results/content")
                 .w_full()
-                .gap(10.0)
-                .pt(10.0)
-                .pb(metrics::PAD + 8.0)
+                .gap(metrics::PAD)
+                .pt(metrics::PAD)
+                .pb(metrics::PAD)
                 .children(cards),
         )
 }
@@ -206,7 +206,7 @@ fn cloud_error_card(t: &AppTheme, error: Option<&'static str>) -> Option<El> {
     Some(
         ui::card(t)
             .key("list/cloud")
-            .gap(10.0)
+            .gap(metrics::PAD)
             .child(
                 text(t!("list.cloud_failed"))
                     .font(ui::LABEL)
@@ -237,15 +237,15 @@ const ACTION_H: f32 = 36.0;
 
 /// The strip above the cards: New hugs the left edge, and the search box takes the rest.
 ///
-/// Its top inset is the same 10 pt the scrolling content keeps above its first card, so the
+/// Its top inset is the same 12 pt the scrolling content keeps above its first card, so the
 /// search box sits evenly under the titlebar and above the list.
 fn actions(s: &State, t: &AppTheme, k: &Kit) -> El {
     row()
         .key("list/actions")
         .w_full()
-        .gap(8.0)
+        .gap(metrics::PAD)
         .center_y()
-        .pt(10.0)
+        .pt(metrics::PAD)
         .child(soft_icon(
             t,
             t!("list.new"),
@@ -414,7 +414,7 @@ fn loading(t: &AppTheme) -> El {
         .grow(1.0)
         .min_h(0.0)
         .center()
-        .gap(20.0)
+        .gap(metrics::PAD)
         .child(stage)
         .child(
             // The mark above already carries this string as the progressbar's name; the

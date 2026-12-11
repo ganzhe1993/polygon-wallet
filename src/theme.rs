@@ -116,9 +116,10 @@ pub fn kit(dark: bool) -> Kit {
     kit
 }
 
-/// A tiny vertical rhythm shared by every screen.
+/// The screen metrics. Spacing is one step — `PAD` — so every gap, padding and inset in
+/// the app lands on the same 12 pt grid.
 pub mod metrics {
-    pub const PAD: f32 = 20.0;
+    pub const PAD: f32 = 12.0;
     pub const CARD_RADIUS: f32 = 18.0;
     pub const HEADER_H: f32 = 48.0;
     /// The desktop window's own titlebar band, above the fixed 390 x 844 phone frame.

@@ -8,7 +8,7 @@ use crate::app::{LayoutField, State};
 use crate::i18n::{self, NATIVE_NAMES};
 use crate::model;
 use crate::t;
-use crate::theme::AppTheme;
+use crate::theme::{metrics, AppTheme};
 use crate::ui;
 
 const STEP: f32 = 1.0;
@@ -45,9 +45,9 @@ pub fn app_settings(s: &State, t: &AppTheme) -> El {
         .role("radiogroup")
         .label(t!("as.language"))
         .w_full()
-        .gap(8.0);
+        .gap(metrics::PAD);
     for (line, chunk) in NATIVE_NAMES.chunks(3).enumerate() {
-        let mut cells = row().w_full().gap(8.0);
+        let mut cells = row().w_full().gap(metrics::PAD);
         for (column, native) in chunk.iter().enumerate() {
             let index = line * 3 + column;
             let selected = s.locale == index;
@@ -61,7 +61,7 @@ pub fn app_settings(s: &State, t: &AppTheme) -> El {
                     .grow(1.0)
                     .min_w(0.0)
                     .h(38.0)
-                    .px(6.0)
+                    .px(metrics::PAD)
                     .center()
                     .radius(10.0)
                     .fill(if selected { t.brand_soft } else { t.surface_2 })
@@ -90,7 +90,7 @@ pub fn app_settings(s: &State, t: &AppTheme) -> El {
         items.push(ui::section(t, t!("ui.title")));
         items.push(
             ui::card(t)
-                .gap(14.0)
+                .gap(metrics::PAD)
                 .child(field_row(s, t, &k, LayoutField::BottomHeight))
                 .child(ui::divider(t))
                 .child(field_row(s, t, &k, LayoutField::BottomOffset)),
@@ -129,11 +129,11 @@ pub fn app_settings(s: &State, t: &AppTheme) -> El {
     items.push(
         ui::card(t)
             .key("as/about")
-            .gap(10.0)
+            .gap(metrics::PAD)
             .child(
                 row()
                     .w_full()
-                    .gap(8.0)
+                    .gap(metrics::PAD)
                     .center_y()
                     .flex_wrap()
                     .child(text(t!("app.name")).font(ui::BODY).color(t.text))
@@ -165,7 +165,7 @@ fn db_row(t: &AppTheme, key: &str, label: impl Into<String>, id: &str) -> El {
         .key(key)
         .w_full()
         .min_h(46.0)
-        .gap(10.0)
+        .gap(metrics::PAD)
         .center_y()
         .child(
             text(label.into())
@@ -177,7 +177,7 @@ fn db_row(t: &AppTheme, key: &str, label: impl Into<String>, id: &str) -> El {
             row()
                 .shrink()
                 .min_w(0.0)
-                .gap(6.0)
+                .gap(metrics::PAD)
                 .center_y()
                 .child(
                     text(model::DATABASE_NAME.to_string())
@@ -204,7 +204,7 @@ fn kv_row(t: &AppTheme, key: &str, label: impl Into<String>, value: &str) -> El 
         .key(key)
         .w_full()
         .min_h(46.0)
-        .gap(10.0)
+        .gap(metrics::PAD)
         .center_y()
         .child(
             text(label.into())
@@ -232,13 +232,13 @@ fn field_row(s: &State, t: &AppTheme, k: &Kit, field: LayoutField) -> El {
     let label = i18n::t(field.label_key());
     col()
         .w_full()
-        .gap(6.0)
+        .gap(metrics::PAD)
         .child(text(label).font(ui::LABEL).color(t.text).w_full().wrap())
         .child(
             row()
                 .w_full()
                 .h(40.0)
-                .gap(8.0)
+                .gap(metrics::PAD)
                 .center_y()
                 .child(step_button(t, field, -STEP, "ui.decrease", "−"))
                 .child(

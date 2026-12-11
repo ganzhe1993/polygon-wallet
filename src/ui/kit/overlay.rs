@@ -1,6 +1,6 @@
 use rune::{Color, El, col, el, text};
 use crate::app::{State};
-use crate::theme::{AppTheme};
+use crate::theme::{metrics, AppTheme};
 use super::typography::{HEADING, BODY_LH};
 
 pub fn sheet<F>(
@@ -18,9 +18,9 @@ where
     let mut panel = col()
         .key("sheet/panel")
         .w_frac(0.9)
-        .gap(12.0)
-        .padding(20.0)
-        .pb(24.0)
+        .gap(metrics::PAD)
+        .padding(metrics::PAD)
+        .pb(metrics::PAD)
         .radius(24.0)
         .fill(t.surface)
         .border(1.0, t.line)
@@ -53,7 +53,7 @@ where
         .center()
         .fill(Color::BLACK.alpha(0.45))
         .on_press(move |s: &mut State| dismiss(s))
-        .child(panel.child(el().h(4.0)).children(actions))
+        .child(panel.child(el().h(12.0)).children(actions))
 }
 
 /// A dialog whose body is a list of elements rather than a title and one paragraph, for content
@@ -84,9 +84,9 @@ where
                 .role("dialog")
                 .label(label.into())
                 .w_frac(0.9)
-                .gap(12.0)
-                .padding(20.0)
-                .pb(24.0)
+                .gap(metrics::PAD)
+                .padding(metrics::PAD)
+                .pb(metrics::PAD)
                 .radius(24.0)
                 .fill(t.surface)
                 .border(1.0, t.line)
