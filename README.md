@@ -46,6 +46,3 @@ the app a phone shows.
 
 The screenshots are headless captures of the app's own scenes, taken at 2x:
 
-```sh
-cargo run -- --snap docs/screenshots/wallet.png --scene home-activity --settle --scale 2
-```
