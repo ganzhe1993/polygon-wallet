@@ -219,6 +219,9 @@ fn toast_layer(t: &crate::theme::AppTheme, message: &'static str) -> El {
         .justify_end()
         .items_center()
         .pb(metrics::PAD)
-        .a11y_hidden()
+        // The layer is an unlabelled wrapper, so Rune leaves it out of the accessibility tree
+        // while keeping the toast inside: the status stays readable on screen, and `tick`
+        // speaks the same message through `Tx::announce`. Marking the layer `a11y_hidden`
+        // would prune the toast too.
         .child(ui::toast(t, crate::i18n::t(message)))
 }

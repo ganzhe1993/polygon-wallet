@@ -112,6 +112,8 @@ impl State {
     pub fn show_toast(&mut self, key: &'static str, clock: f64) {
         self.toast = Some(key);
         self.toast_until = clock + 2.6;
+        // `tick` speaks it; a repeated toast is a new message and must be said again.
+        self.toast_announced = false;
     }
 
     pub fn set_locale(&mut self, index: usize) {

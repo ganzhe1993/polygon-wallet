@@ -322,6 +322,7 @@ fn search(s: &State, t: &AppTheme, k: &Kit) -> El {
         .width(None)
         .leading_icon(&icons::SEARCH)
         .leading_icon_size(14.0)
+        .input_mode(rune::InputMode::Search)
         .on_edit(|s: &mut State| &mut s.search);
     // Only a query has something to clear; an x over an empty box is a dead control.
     if !s.search.text.is_empty() {

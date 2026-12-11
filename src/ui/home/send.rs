@@ -54,7 +54,7 @@ pub fn send(s: &State, t: &AppTheme) -> El {
                             &s.send.to,
                             |s: &mut State| &mut s.send.to,
                             t!("send.to_placeholder"),
-                            false,
+                            rune::InputMode::Text,
                             Some(scan_icon(t)),
                         ),
                     ))
@@ -67,7 +67,7 @@ pub fn send(s: &State, t: &AppTheme) -> El {
                             &s.send.amount,
                             |s: &mut State| &mut s.send.amount,
                             model::amount_hint(),
-                            false,
+                            rune::InputMode::Decimal,
                             // Transfer settings can hide the shortcut; the field itself stays.
                             s.send_settings
                                 .show_max

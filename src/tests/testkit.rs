@@ -271,6 +271,20 @@ pub(super) fn a11y_states<S: 'static>(rt: &Runtime<S>, key: &str) -> Vec<String>
     out
 }
 
+/// Whether the accessibility tree exposes a node keyed `key` at all. An `a11y_hidden` node
+/// is omitted together with its subtree, so this is the check for "a reader can reach it".
+pub(super) fn a11y_has<S: 'static>(rt: &Runtime<S>, key: &str) -> bool {
+    fn walk(node: &serde_json::Value, key: &str) -> bool {
+        if node.get("key").and_then(|k| k.as_str()) == Some(key) {
+            return true;
+        }
+        node.get("children")
+            .and_then(|c| c.as_array())
+            .is_some_and(|children| children.iter().any(|child| walk(child, key)))
+    }
+    walk(&rt.accessibility_json(), key)
+}
+
 pub(super) fn backup_state(key: [u8; 32]) -> State {
     let mut state = State::with_fixtures();
     let address = crate::evm::address_from_key(&key).expect("a valid key");

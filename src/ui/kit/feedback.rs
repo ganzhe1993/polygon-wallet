@@ -26,6 +26,10 @@ pub fn toast(t: &AppTheme, message: &str) -> El {
     row()
         .key("toast")
         .role("status")
+        // The app speaks the toast through `Tx::announce` from `tick`, which also reaches a
+        // reader while a modal sits above this layer and prunes it. Leaving the role's own
+        // polite live region on would say the same words twice whenever no modal is open.
+        .live_region(rune::LiveRegion::Off)
         .label(message)
         .h(38.0)
         .max_w(330.0)

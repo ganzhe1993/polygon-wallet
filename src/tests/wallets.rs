@@ -100,6 +100,42 @@ fn the_remove_confirmation_is_a_sheet_and_nothing_is_deleted_before_it() {
     assert!(opacity < 0.05, "the sheet is fading out, opacity {opacity}");
 }
 
+/// The confirmation is a real modal, not a painted panel over a still-live page: it names
+/// itself as a dialog, prunes the page behind it from the accessibility tree, and Escape is the
+/// same way out as Cancel.
+#[test]
+fn the_remove_confirmation_is_a_modal_dialog() {
+    let _locale = i18n::test_guard();
+    let mut rt = rt(State::with_fixtures());
+    scene_home(&mut rt.state);
+    settle(&mut rt);
+    rt.state.open_remove();
+    settle(&mut rt);
+
+    let panel = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("sheet/panel"))
+        .expect("the sheet panel");
+    assert_eq!(panel.role, "dialog", "the panel announces itself as a dialog");
+    assert!(panel.label.is_some(), "the dialog carries the confirmation text");
+    assert!(
+        !a11y_has(&rt, "home/remove"),
+        "the page behind an open modal leaves the accessibility tree"
+    );
+
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: Default::default(),
+    });
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    assert!(
+        !rt.state.wallet_detail.removing,
+        "Escape dismisses the confirmation"
+    );
+}
+
 /// A confirm button that cannot be taken must say so, not only look faint: `focusable(false)`
 /// alone takes it out of the tab order while a reader still announces an available button. The
 /// sheet opens with an empty field, so this is the control a reader meets in that state.

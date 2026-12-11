@@ -26,8 +26,24 @@ impl State {
         changed |= self.drain_create(clock, tx);
         changed |= self.drain_password(clock, tx);
         changed |= self.drain_backup(clock, tx);
+        self.announce_toast(tx);
 
         changed
+    }
+
+    /// Speaks the toast once through the accessibility announcer. `tx.announce` rather than the
+    /// toast's own live region is what reaches a reader while a modal is open: the modal prunes
+    /// everything outside it from the tree, including this floating layer. Nothing visual
+    /// changes, so this never reports a frame.
+    fn announce_toast(&mut self, tx: &mut rune::Tx) {
+        if self.toast_announced {
+            return;
+        }
+        let Some(key) = self.toast else {
+            return;
+        };
+        tx.announce(crate::i18n::t(key), rune::LiveRegion::Polite);
+        self.toast_announced = true;
     }
 
     pub(super) fn restore_window(&mut self, tx: &mut rune::Tx) {

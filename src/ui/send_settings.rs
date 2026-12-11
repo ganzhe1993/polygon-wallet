@@ -112,6 +112,7 @@ pub fn send_settings(s: &State, t: &AppTheme) -> El {
                         .label(label)
                         .width(None)
                         .height(40.0)
+                        .input_mode(rune::InputMode::Decimal)
                         .on_edit(move |s: &mut State| {
                             &mut s.send_settings.limits[asset.index()]
                         })

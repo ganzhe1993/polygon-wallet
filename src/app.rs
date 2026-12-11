@@ -174,6 +174,8 @@ pub struct State {
     pub language_open: bool,
     pub toast: Option<&'static str>,
     pub toast_until: f64,
+    /// Whether the toast on screen has already been spoken through `Tx::announce`.
+    toast_announced: bool,
     /// The chain layer and the platform vault. Tests replace both with deterministic doubles.
     pub chain: Arc<dyn Chain>,
     pub vault: Option<Arc<dyn Vault>>,
@@ -382,6 +384,7 @@ impl State {
             language_open: false,
             toast: None,
             toast_until: 0.0,
+            toast_announced: false,
             chain: Arc::new(chain::LiveChain::new()),
             vault: keystore::platform(),
             refresh: None,

@@ -3,6 +3,10 @@ use crate::app::{State};
 use crate::theme::{metrics, AppTheme};
 use super::typography::{HEADING, BODY_LH};
 
+/// A confirmation sheet: a titled panel over a scrim, with an optional body of its own and
+/// the peer actions along the bottom. The panel is the modal surface, so Rune keeps focus
+/// inside it, prunes the page underneath from the accessibility tree, and dismisses on Escape
+/// or an outside press; `on_dismiss` is the one way out.
 pub fn sheet<F>(
     t: &AppTheme,
     title: impl Into<String>,
@@ -14,9 +18,12 @@ pub fn sheet<F>(
 where
     F: Fn(&mut State) + Clone + 'static,
 {
+    let title = title.into();
     let dismiss = on_dismiss.clone();
     let mut panel = col()
         .key("sheet/panel")
+        .role("dialog")
+        .label(title.clone())
         .w_frac(0.9)
         .gap(metrics::PAD)
         .padding(metrics::PAD)
@@ -25,11 +32,12 @@ where
         .fill(t.surface)
         .border(1.0, t.line)
         .shadow(0.0, 40.0, t.shadow)
+        .modal(true, on_dismiss)
         // A press inside the panel is the dialog's, not a dismissal. Without this a tap on the
         // body text, or on a control that is disabled, walks up to the scrim's on_dismiss.
         .on_press(|_: &mut State| {})
         .child(
-            text(title.into())
+            text(title)
                 .font(HEADING)
                 .color(t.text)
                 .w_full()

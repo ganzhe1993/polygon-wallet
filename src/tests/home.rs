@@ -113,6 +113,22 @@ fn the_receive_page_shows_the_whole_address_as_one_line() {
     );
 }
 
+/// The copy confirmation is a status the accessibility tree carries, not a decorative pill:
+/// hiding its floating layer would take the announcement with it.
+#[test]
+fn the_copy_toast_reaches_assistive_technology() {
+    let _locale = i18n::test_guard();
+    let mut rt = rt(State::with_fixtures());
+    scene_receive(&mut rt.state);
+    settle(&mut rt);
+    tap(&mut rt, "receive/copy");
+    assert!(rt.state.toast.is_some(), "the copy reports itself");
+    assert!(
+        a11y_has(&rt, "toast"),
+        "the copy confirmation stays in the accessibility tree"
+    );
+}
+
 #[test]
 fn a_rightward_swipe_is_the_back_button_on_receive_and_send() {
     let _locale = i18n::test_guard();
