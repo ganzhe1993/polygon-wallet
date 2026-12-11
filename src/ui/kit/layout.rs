@@ -73,11 +73,16 @@ pub fn footer(children: impl IntoIterator<Item = El>) -> El {
 /// comes from `grow`, which sets flex-basis to 0, so the two halves are equal whatever their
 /// labels: three or more buttons would divide the row the same way.
 pub fn actions(children: impl IntoIterator<Item = El>) -> El {
+    button_row(children).key("footer").pt(metrics::PAD)
+}
+
+/// The bare row behind `actions`, for peer buttons inside a card instead of at the screen's
+/// foot: the same equal shares and one height, without the footer's name or top inset. A card
+/// that offers "back it up" beside "later" should not stack them as if one outranked the other.
+pub fn button_row(children: impl IntoIterator<Item = El>) -> El {
     row()
-        .key("footer")
         .w_full()
         .gap(metrics::PAD)
-        .pt(metrics::PAD)
         .children(children.into_iter().map(|button| {
             col()
                 .grow(1.0)
