@@ -246,7 +246,6 @@ fn step_head(t: &AppTheme, title: &'static str, body: &'static str) -> El {
     col()
         .w_full()
         .gap(metrics::PAD)
-        .pt(metrics::PAD)
         .child(text(title).font(ui::TITLE).color(t.text).w_full().wrap())
         .child(text(body).font(ui::BODY_LH).color(t.muted).w_full().wrap())
 }

@@ -234,6 +234,25 @@ fn the_last_card_keeps_a_gap_above_the_bottom_menu_when_scrolled_down() {
 }
 
 #[test]
+fn the_home_name_row_starts_one_spacing_step_below_the_top() {
+    let _locale = i18n::test_guard();
+    let mut rt = rt(State::with_fixtures());
+    scene_home(&mut rt.state);
+    settle(&mut rt);
+
+    // The body already pads by one step, so the title row must not add a second one: with no
+    // desktop band the row starts exactly one step down, and with the band it starts one step
+    // below the band's bottom edge.
+    let band = rt.presented("window/titlebar").map_or(0.0, |(rect, _)| rect[1] + rect[3]);
+    let name = rt.presented("home/name").expect("the name row").0;
+    let gap = name[1] - band;
+    assert!(
+        (gap - crate::theme::metrics::PAD).abs() < 0.5,
+        "the title row sits one spacing step below the top: gap {gap:.1}pt"
+    );
+}
+
+#[test]
 fn the_home_activity_see_all_opens_history() {
     let _locale = i18n::test_guard();
     let mut state = State::with_fixtures();

@@ -39,7 +39,6 @@ pub fn home(s: &State, t: &AppTheme) -> El {
             .w_full()
             .center_y()
             .gap(metrics::PAD)
-            .pt(metrics::PAD)
             .child(
                 text(name)
                     .font(ui::HEADING)
