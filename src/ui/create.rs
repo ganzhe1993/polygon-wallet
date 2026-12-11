@@ -21,13 +21,18 @@ pub fn create(s: &State, t: &AppTheme) -> El {
             .child(ui::labelled(
                 &k,
                 t!("create.name_label"),
-                ui::input(
+                ui::input_submit(
                     &k,
                     "create/name",
                     &s.create.name,
                     |s: &mut State| &mut s.create.name,
                     t!("create.name_placeholder"),
                     false,
+                    |s: &mut State, _: &mut rune::Tx| {
+                        if !s.create.working {
+                            s.create_wallet();
+                        }
+                    },
                 ),
             ))
             .child(error_text(t, s.create.error)),

@@ -110,13 +110,14 @@ fn password_card(s: &State, t: &AppTheme, k: &rune_kit::Kit) -> El {
         .child(ui::labelled(
             k,
             t!("lock.password_label"),
-            ui::input(
+            ui::input_submit(
                 k,
                 "lock/password",
                 &s.lock.password,
                 |s: &mut State| &mut s.lock.password,
                 t!("lock.password_placeholder"),
                 true,
+                |s: &mut State, _: &mut rune::Tx| s.unlock_with_password(),
             ),
         ))
         .child(ui::primary(

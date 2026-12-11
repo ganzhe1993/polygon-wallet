@@ -55,13 +55,18 @@ pub fn setup(s: &State, t: &AppTheme) -> El {
                     ui::card(t).gap(metrics::PAD).child(ui::labelled(
                         &k,
                         t!("setup.existing_label"),
-                        ui::input(
+                        ui::input_submit(
                             &k,
                             "setup/existing",
                             &s.setup.existing,
                             |s: &mut State| &mut s.setup.existing,
                             t!("password.placeholder"),
                             true,
+                            |s: &mut State, _: &mut rune::Tx| {
+                                if !s.setup.working && !s.setup.existing.text.is_empty() {
+                                    s.setup_next();
+                                }
+                            },
                         ),
                     )),
                 );
@@ -77,13 +82,18 @@ pub fn setup(s: &State, t: &AppTheme) -> El {
                         .child(ui::labelled(
                             &k,
                             t!("password.confirm"),
-                            ui::input(
+                            ui::input_submit(
                                 &k,
                                 "setup/password-confirm",
                                 &s.setup.confirm,
                                 |s: &mut State| &mut s.setup.confirm,
                                 t!("password.placeholder"),
                                 true,
+                                |s: &mut State, _: &mut rune::Tx| {
+                                    if !s.setup.working {
+                                        s.setup_next();
+                                    }
+                                },
                             ),
                         ))
                         .child(
@@ -133,26 +143,36 @@ pub fn setup(s: &State, t: &AppTheme) -> El {
             let mut cloud = ui::card(t).gap(metrics::PAD).child(ui::labelled(
                 &k,
                 t!("setup.token_label"),
-                ui::input(
+                ui::input_submit(
                     &k,
                     "setup/token",
                     &s.setup.token,
                     |s: &mut State| &mut s.setup.token,
                     t!("setup.token_placeholder"),
                     true,
+                    |s: &mut State, _: &mut rune::Tx| {
+                        if !s.setup.working {
+                            s.setup_next();
+                        }
+                    },
                 ),
             ));
             if s.setup.show_account {
                 cloud = cloud.child(ui::labelled(
                     &k,
                     t!("setup.account_label"),
-                    ui::input(
+                    ui::input_submit(
                         &k,
                         "setup/account",
                         &s.setup.account,
                         |s: &mut State| &mut s.setup.account,
                         t!("setup.account_placeholder"),
                         false,
+                        |s: &mut State, _: &mut rune::Tx| {
+                            if !s.setup.working {
+                                s.setup_next();
+                            }
+                        },
                     ),
                 ));
             }

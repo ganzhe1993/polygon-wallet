@@ -100,6 +100,29 @@ fn the_remove_confirmation_is_a_sheet_and_nothing_is_deleted_before_it() {
     assert!(opacity < 0.05, "the sheet is fading out, opacity {opacity}");
 }
 
+/// Return in the password field is the same action as the confirm button, after the same
+/// non-empty guard, so the modal's one form submits from the keyboard.
+#[test]
+fn return_in_the_remove_password_removes_the_wallet() {
+    let _locale = i18n::test_guard();
+    let mut rt = rt(State::with_fixtures());
+    bind_password(&mut rt.state);
+    scene_home(&mut rt.state);
+    settle(&mut rt);
+    rt.state.open_remove();
+    settle(&mut rt);
+    let before = rt.state.wallets.len();
+    type_into(&mut rt, "home/remove-password", TEST_APP_PASSWORD);
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Enter,
+        mods: Default::default(),
+    });
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    assert_eq!(rt.state.wallets.len(), before - 1);
+    assert_eq!(rt.state.screen, Screen::List);
+}
+
 /// The confirmation is a real modal, not a painted panel over a still-live page: it names
 /// itself as a dialog, prunes the page behind it from the accessibility tree, and Escape is the
 /// same way out as Cancel.

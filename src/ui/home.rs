@@ -16,13 +16,14 @@ pub fn rename_dialog(s: &State, t: &AppTheme) -> El {
             .color(t.text)
             .w_full()
             .wrap(),
-        ui::input(
+        ui::input_submit(
             &k,
             "home/rename-input",
             &s.wallet_detail.rename,
             |s: &mut State| &mut s.wallet_detail.rename,
             t!("create.name_placeholder"),
             false,
+            |s: &mut State, tx: &mut rune::Tx| s.commit_rename(tx.clock()),
         ),
         row()
             .w_full()

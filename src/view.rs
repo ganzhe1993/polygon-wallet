@@ -161,13 +161,20 @@ fn remove_sheet(s: &State, t: &crate::theme::AppTheme) -> El {
         .child(ui::labelled(
             &k,
             t!("lock.password_label"),
-            ui::input(
+            ui::input_submit(
                 &k,
                 "home/remove-password",
                 &s.wallet_detail.remove_password,
                 |s: &mut State| &mut s.wallet_detail.remove_password,
                 t!("lock.password_placeholder"),
                 true,
+                |s: &mut State, tx: &mut rune::Tx| {
+                    // The confirm button is disabled while the field is empty, so Return
+                    // must not run ahead of it.
+                    if !s.wallet_detail.remove_password.text.is_empty() {
+                        s.remove_wallet(tx.clock());
+                    }
+                },
             ),
         ))
         .child(

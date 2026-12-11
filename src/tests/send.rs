@@ -30,6 +30,27 @@ fn the_send_flow_needs_a_valid_address_and_a_balance() {
     assert_eq!(rt.state.send.stage, SendStage::Review);
 }
 
+/// A focused field owns Return, so the form wires it to the same check as Review. Pressing it
+/// in the amount field moves to Review instead of doing nothing.
+#[test]
+fn return_in_the_send_form_reviews_the_transfer() {
+    let _locale = i18n::test_guard();
+    let mut rt = rt(State::with_fixtures());
+    scene_send(&mut rt.state);
+    rt.state.wallet_mut().unwrap().balances =
+        [100_000_000_000_000_000_000, 45_000_000_000, 21_300_500_000];
+    rt.state.send.amount = TextEdit::new("1");
+    settle(&mut rt);
+    tap(&mut rt, "send/amount");
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Enter,
+        mods: Default::default(),
+    });
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    assert_eq!(rt.state.send.stage, SendStage::Review);
+}
+
 #[test]
 fn the_max_button_is_a_trailing_accessory_of_the_amount_field() {
     let _locale = i18n::test_guard();

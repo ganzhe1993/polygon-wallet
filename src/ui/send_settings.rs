@@ -119,6 +119,9 @@ pub fn send_settings(s: &State, t: &AppTheme) -> El {
                         .on_change(|s: &mut State, tx: &mut rune::Tx| {
                             s.send_limit_typed(tx.clock())
                         })
+                        .on_submit(|s: &mut State, _tx: &mut rune::Tx| {
+                            s.commit_send_settings()
+                        })
                         .on_blur(|s: &mut State, _tx: &mut rune::Tx| {
                             s.commit_send_settings()
                         })

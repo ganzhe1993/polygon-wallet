@@ -54,8 +54,11 @@ pub fn send(s: &State, t: &AppTheme) -> El {
                             &s.send.to,
                             |s: &mut State| &mut s.send.to,
                             t!("send.to_placeholder"),
-                            rune::InputMode::Text,
-                            Some(scan_icon(t)),
+                            ui::InputTrailing {
+                                mode: rune::InputMode::Text,
+                                trailing: Some(scan_icon(t)),
+                            },
+                            |s: &mut State, _: &mut rune::Tx| s.review_send(),
                         ),
                     ))
                     .child(ui::labelled(
@@ -67,11 +70,14 @@ pub fn send(s: &State, t: &AppTheme) -> El {
                             &s.send.amount,
                             |s: &mut State| &mut s.send.amount,
                             model::amount_hint(),
-                            rune::InputMode::Decimal,
-                            // Transfer settings can hide the shortcut; the field itself stays.
-                            s.send_settings
-                                .show_max
-                                .then(|| max_button(t)),
+                            ui::InputTrailing {
+                                mode: rune::InputMode::Decimal,
+                                // Transfer settings can hide the shortcut; the field itself stays.
+                                trailing: s.send_settings
+                                    .show_max
+                                    .then(|| max_button(t)),
+                            },
+                            |s: &mut State, _: &mut rune::Tx| s.review_send(),
                         ),
                     )),
             );

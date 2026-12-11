@@ -387,6 +387,30 @@ fn the_edit_button_opens_the_rename_dialog_in_the_transfer_detail_panel() {
     assert_eq!(rt.state.wallet().map(|wallet| wallet.name.as_str()), Some("Daily"));
 }
 
+/// Return in the rename field is Save, not a dead key: the field owns Return while focused.
+#[test]
+fn return_in_the_rename_field_saves_the_name() {
+    let _locale = i18n::test_guard();
+    let mut rt = rt(State::with_fixtures());
+    scene_home(&mut rt.state);
+    settle(&mut rt);
+    tap(&mut rt, "home/rename");
+    rt.state.wallet_detail.rename = TextEdit::new("Daily");
+    settle(&mut rt);
+    tap(&mut rt, "home/rename-input");
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Enter,
+        mods: Default::default(),
+    });
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    assert!(
+        !rt.state.wallet_detail.renaming,
+        "Return saves and dismisses the dialog"
+    );
+    assert_eq!(rt.state.wallet().map(|wallet| wallet.name.as_str()), Some("Daily"));
+}
+
 #[test]
 fn history_loads_older_pages_until_the_cursor_is_exhausted() {
     let _locale = i18n::test_guard();

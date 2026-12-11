@@ -32,19 +32,33 @@ pub fn password(s: &State, t: &AppTheme) -> El {
             .wrap(),
     ];
 
+    // The one rule the submit button and the fields' Return both obey, so the key can never
+    // start the worker while the button it sits under is still disabled.
+    let valid = !s.password_form.working
+        && !s.password_form.current.text.is_empty()
+        && !s.password_form.new.is_empty()
+        && s.password_form.new.as_str() == s.password_form.confirm.text.as_str()
+        && s.password_form.saved
+        && s.vault.is_some();
+
     items.push(
         ui::card(t)
             .gap(metrics::PAD)
             .child(ui::labelled(
                 &k,
                 t!("password.old"),
-                ui::input(
+                ui::input_submit(
                     &k,
                     "password/current",
                     &s.password_form.current,
                     |s: &mut State| &mut s.password_form.current,
                     t!("password.placeholder"),
                     true,
+                    move |s: &mut State, _: &mut rune::Tx| {
+                        if valid {
+                            s.password_begin();
+                        }
+                    },
                 ),
             ))
             .child(ui::labelled(
@@ -55,13 +69,18 @@ pub fn password(s: &State, t: &AppTheme) -> El {
             .child(ui::labelled(
                 &k,
                 t!("password.confirm"),
-                ui::input(
+                ui::input_submit(
                     &k,
                     "password/confirm",
                     &s.password_form.confirm,
                     |s: &mut State| &mut s.password_form.confirm,
                     t!("password.placeholder"),
                     true,
+                    move |s: &mut State, _: &mut rune::Tx| {
+                        if valid {
+                            s.password_begin();
+                        }
+                    },
                 ),
             ))
             .child(
@@ -110,12 +129,6 @@ pub fn password(s: &State, t: &AppTheme) -> El {
         ));
     }
 
-    let valid = !s.password_form.working
-        && !s.password_form.current.text.is_empty()
-        && !s.password_form.new.is_empty()
-        && s.password_form.new.as_str() == s.password_form.confirm.text.as_str()
-        && s.password_form.saved
-        && s.vault.is_some();
     items.push(ui::actions([
         ui::secondary(t, t!("common.cancel"), "password/cancel", |s: &mut State| {
             s.back()

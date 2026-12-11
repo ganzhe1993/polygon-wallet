@@ -174,21 +174,25 @@ pub fn labelled(k: &Kit, label: impl Into<String>, input: El) -> El {
 ///
 /// `edit` is read for this frame's text; `field` is the write path the input calls back into.
 /// `key` names the input itself, so a test or a screen reader can reach the field it types into.
-pub fn input<S, F>(
+///
+/// A focused field owns Return, so `submit` runs when the user presses it, the way the
+/// screen's primary action does; a form that only draws a button would otherwise leave the
+/// key doing nothing. Keep it the same action the button calls, with the same guard (working,
+/// invalid, empty) so Return cannot outrun the button's disabled state.
+pub fn input_submit<S, F>(
     k: &Kit,
     key: &str,
     edit: &rune::TextEdit,
     field: F,
     placeholder: &str,
     secure: bool,
+    submit: impl Fn(&mut S, &mut rune::Tx) + 'static,
 ) -> El
 where
     S: 'static,
     F: for<'a> Fn(&'a mut S) -> &'a mut rune::TextEdit + Clone + 'static,
 {
-    input_control(
-        k,
-        key,
+    input_builder(
         edit,
         field,
         InputSpec {
@@ -198,43 +202,53 @@ where
             trailing: None,
         },
     )
+    .on_submit(submit)
+    .build(k)
+    .key(key)
 }
 
-/// [`input`] with one accessory inside the box's trailing edge, such as the recipient
+/// A trailing-slot field's own choices: its platform keyboard hint and the accessory inside
+/// the box's edge.
+pub struct InputTrailing {
+    /// `Decimal` asks for a number pad instead of the full text keyboard; it changes no
+    /// pixels and no keys, only what the OS shows on a phone.
+    pub mode: rune::InputMode,
+    pub trailing: Option<El>,
+}
+
+/// [`input_submit`] with one accessory inside the box's trailing edge, such as the recipient
 /// scanner in the Send form. The accessory is part of the field, not a second control beside
 /// it, so it shares the border, focus ring and hit area.
-///
-/// `mode` is the platform keyboard hint: a decimal field asks for a number pad instead of the
-/// full text keyboard. It changes no pixels and no keys, only what the OS shows on a phone.
 pub fn input_trailing<S, F>(
     k: &Kit,
     key: &str,
     edit: &rune::TextEdit,
     field: F,
     placeholder: &str,
-    mode: rune::InputMode,
-    trailing: Option<El>,
+    look: InputTrailing,
+    submit: impl Fn(&mut S, &mut rune::Tx) + 'static,
 ) -> El
 where
     S: 'static,
     F: for<'a> Fn(&'a mut S) -> &'a mut rune::TextEdit + Clone + 'static,
 {
-    input_control(
-        k,
-        key,
+    input_builder(
         edit,
         field,
         InputSpec {
             placeholder,
             secure: false,
-            mode,
-            trailing,
+            mode: look.mode,
+            trailing: look.trailing,
         },
     )
+    .on_submit(submit)
+    .build(k)
+    .key(key)
 }
 
-/// What the two public input wrappers set differently. Grouped so the shared body takes one
-/// spec instead of every field property as its own argument.
+/// What the public input wrappers set differently. Grouped so the shared body takes one spec
+/// instead of every field property as its own argument.
 struct InputSpec<'a> {
     placeholder: &'a str,
     secure: bool,
@@ -242,7 +256,9 @@ struct InputSpec<'a> {
     trailing: Option<El>,
 }
 
-fn input_control<S, F>(k: &Kit, key: &str, edit: &rune::TextEdit, field: F, spec: InputSpec<'_>) -> El
+/// The TextInput every public wrapper starts from. Return stays with the caller: only a form
+/// field gets on_submit, and it must be the same action as the screen's primary button.
+fn input_builder<S, F>(edit: &rune::TextEdit, field: F, spec: InputSpec<'_>) -> TextInput
 where
     S: 'static,
     F: for<'a> Fn(&'a mut S) -> &'a mut rune::TextEdit + Clone + 'static,
@@ -259,7 +275,7 @@ where
     if let Some(trailing) = spec.trailing {
         input = input.trailing(trailing);
     }
-    input.build(k).key(key)
+    input
 }
 
 /// A labelled checkbox for an acknowledgement that gates an unrecoverable step ("I saved this
