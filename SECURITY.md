@@ -44,8 +44,6 @@ this wallet set out to solve.
 
 ## If you need absolute security
 
-Do not keep more on this wallet than you would carry in a pocket.
-
 For amounts you cannot afford to lose, the honest answer is a physically separate signer: a
 small board that owns the key for its whole life, and a phone that builds the transaction and
 broadcasts the result. A working DIY design looks like this:
@@ -69,10 +67,6 @@ broadcasts the result. A working DIY design looks like this:
 - **Backup is the sealed record plus the password.** The same encrypted blob is written to the
   Micro SD card, so a lost or broken board is restored on new hardware from the card and the
   password. The paper copy of the password is the recovery root.
-
-The trade is real: no certified secure element, no multisig, and a determined physical attacker
-with lab equipment is out of scope for a DIY build. It is still a different class of wallet from
-this one, which deliberately trades that isolation for a one-tap, everyday experience.
 
 ## The part no hardware can fix
 
