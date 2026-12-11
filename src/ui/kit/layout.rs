@@ -69,21 +69,16 @@ pub fn footer(children: impl IntoIterator<Item = El>) -> El {
 ///
 /// A lone main action stays full width in `footer`. When the choice is between buttons — submit
 /// beside cancel — stacking two full-width buttons wastes the row and gives them two different
-/// heights (`primary` is 52, `secondary` 46); this puts them side by side instead. The share
-/// comes from `grow`, which sets flex-basis to 0, so the two halves are equal whatever their
-/// labels: three or more buttons would divide the row the same way.
+/// heights (`primary` is 52, `secondary` 46); this puts them side by side instead, as tall as the
+/// secondary action so the pair reads as one bar. The share comes from `grow`, which sets
+/// flex-basis to 0, so the two halves are equal whatever their labels: three or more buttons
+/// would divide the row the same way.
 pub fn actions(children: impl IntoIterator<Item = El>) -> El {
-    button_row(children).key("footer").pt(metrics::PAD)
-}
-
-/// The bare row behind `actions`, for peer buttons inside a card instead of at the screen's
-/// foot: the same equal shares and one height, without the footer's name or top inset. A card
-/// that offers "back it up" beside "later" should not stack them as if one outranked the other.
-/// The row is as tall as a secondary action, so a submit/cancel pair reads as one bar.
-pub fn button_row(children: impl IntoIterator<Item = El>) -> El {
     row()
+        .key("footer")
         .w_full()
         .gap(metrics::PAD)
+        .pt(metrics::PAD)
         .children(children.into_iter().map(|button| {
             col()
                 .grow(1.0)

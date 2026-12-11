@@ -133,7 +133,7 @@
   "home.assets": "Activos",
   "home.backup_note": "Exporta la clave como código QR o como archivo protegido con contraseña.",
   "home.backup_prompt": "La clave privada de esta cartera solo está en tu base de Cloudflare, cifrada con la contraseña de la cartera. Haz varias copias de seguridad y guárdalas por separado, para que la base nunca sea la única.",
-  "home.backup_prompt_action": "Copia de seguridad",
+  "home.backup_prompt_action": "Hacer copia de seguridad",
   "home.backup_row": "Copia de seguridad de la clave privada",
   "home.balance": "Saldo",
   "home.empty_activity": "Todavía no hay transferencias.",

@@ -96,23 +96,19 @@ pub(super) fn backup_prompt_card(t: &AppTheme) -> El {
                         .wrap(),
                 ),
         )
-        // The pair is a choice, not a hierarchy: Later stays on the left so the way out is
-        // where a reader expects it, and Back up takes the right-hand share.
-        .child(ui::button_row([
-            ui::secondary(
-                t,
-                t!("common.later"),
-                "home/backup-prompt-later",
-                |s: &mut State| s.dismiss_backup_prompt(),
-            ),
-            ui::primary(
-                t,
-                t!("home.backup_prompt_action"),
-                "home/backup-prompt-open",
-                true,
-                |s: &mut State| s.open_backup(),
-            ),
-        ]))
+        .child(ui::primary(
+            t,
+            t!("home.backup_prompt_action"),
+            "home/backup-prompt-open",
+            true,
+            |s: &mut State| s.open_backup(),
+        ))
+        .child(ui::secondary(
+            t,
+            t!("common.later"),
+            "home/backup-prompt-later",
+            |s: &mut State| s.dismiss_backup_prompt(),
+        ))
 }
 
 pub(super) fn action_row(_s: &State, t: &AppTheme) -> El {

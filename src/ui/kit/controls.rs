@@ -58,9 +58,7 @@ fn button(
         .radius(radius)
         .center()
         .motion(motion::SNAPPY)
-        // A one-line control is never allowed to paint past its own box: in a row of peers a
-        // long locale ellipsizes inside the button instead of running into its neighbour.
-        .child(text(label).font(font).color(ink).truncate());
+        .child(text(label).font(font).color(ink));
     if !enabled {
         return base.fill(t.surface_2).border(1.0, t.line);
     }
