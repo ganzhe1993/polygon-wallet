@@ -46,47 +46,50 @@ pub fn scan(s: &State, t: &AppTheme) -> El {
         ));
     }
 
-    items.push(ui::secondary_tx(
-        t,
-        i18n::t("scan.from_image"),
-        "scan/from-image",
-        |_s: &mut State, tx: &mut rune::Tx| {
-            let options = rune::FileDialogOptions {
-                title: i18n::t("scan.from_image").to_string(),
-                ..Default::default()
-            }
-            .filter(i18n::t("scan.images"), &["png", "jpg", "jpeg"]);
-            tx.pick_file(options, |s: &mut State, result, tx| match result {
-                Ok(Some(handle)) => {
-                    s.request_scan_image(handle);
-                    tx.instant();
+    // The two image entries are peers, not a hierarchy: stacked full-width they read as the
+    // screen's main actions and push everything into one tall column. They share one row.
+    items.push(ui::actions([
+        ui::secondary_tx(
+            t,
+            i18n::t("scan.from_image"),
+            "scan/from-image",
+            |_s: &mut State, tx: &mut rune::Tx| {
+                let options = rune::FileDialogOptions {
+                    title: i18n::t("scan.from_image").to_string(),
+                    ..Default::default()
                 }
-                Ok(None) => {}
-                Err(_) => {
-                    s.scan_dialog_failed();
+                .filter(i18n::t("scan.images"), &["png", "jpg", "jpeg"]);
+                tx.pick_file(options, |s: &mut State, result, tx| match result {
+                    Ok(Some(handle)) => {
+                        s.request_scan_image(handle);
+                        tx.instant();
+                    }
+                    Ok(None) => {}
+                    Err(_) => {
+                        s.scan_dialog_failed();
+                        tx.instant();
+                    }
+                });
+            },
+        ),
+        ui::secondary_tx(
+            t,
+            i18n::t("scan.from_clipboard"),
+            "scan/from-clipboard",
+            |_s: &mut State, tx: &mut rune::Tx| {
+                tx.read_clipboard(|s: &mut State, content, tx| {
+                    let Some(image) = content.image() else {
+                        s.scan_fail("scan.clipboard_empty");
+                        tx.instant();
+                        return;
+                    };
+                    let png = image.png().to_vec();
+                    s.request_scan_image_bytes(png);
                     tx.instant();
-                }
-            });
-        },
-    ));
-
-    items.push(ui::secondary_tx(
-        t,
-        i18n::t("scan.from_clipboard"),
-        "scan/from-clipboard",
-        |_s: &mut State, tx: &mut rune::Tx| {
-            tx.read_clipboard(|s: &mut State, content, tx| {
-                let Some(image) = content.image() else {
-                    s.scan_fail("scan.clipboard_empty");
-                    tx.instant();
-                    return;
-                };
-                let png = image.png().to_vec();
-                s.request_scan_image_bytes(png);
-                tx.instant();
-            });
-        },
-    ));
+                });
+            },
+        ),
+    ]));
 
     ui::swipe_back(ui::screen(s, "scan", t, top, ui::body(items), None))
 }
