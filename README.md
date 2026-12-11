@@ -43,6 +43,3 @@ the app a phone shows.
     <td align="center">Settings (light)</td>
   </tr>
 </table>
-
-The screenshots are headless captures of the app's own scenes, taken at 2x:
-
